@@ -56,6 +56,33 @@ final class SideUi {
         b.setBackground(rounded(primary?accent:inset,18,false));
         b.setMinHeight(dp(48)); b.setPadding(dp(14),dp(8),dp(14),dp(8));return b;
     }
+    /** Compact, accessible header icons on the existing palette. */
+    android.widget.ImageButton icon(String description,boolean close){
+        android.widget.ImageButton b=new android.widget.ImageButton(context());
+        b.setContentDescription(description);b.setTooltipText(description);
+        android.content.res.ColorStateList ripple=android.content.res.ColorStateList.valueOf(dark?0x33ffffff:0x22000000);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(ripple,rounded(inset,22,false),null));
+        int pad=dp(11);b.setPadding(pad,pad,pad,pad);
+        b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        b.setImageDrawable(new android.graphics.drawable.Drawable(){
+            final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(android.graphics.Canvas canvas){
+                android.graphics.Rect r=getBounds();canvas.save();canvas.translate(r.left,r.top);
+                canvas.scale(r.width()/24f,r.height()/24f);
+                paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(2f);
+                paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);paint.setColor(text);
+                if(close){canvas.drawLine(6,6,18,18,paint);canvas.drawLine(18,6,6,18,paint);}
+                else canvas.drawLine(5,12,19,12,paint);
+                canvas.restore();
+            }
+            @Override public void setAlpha(int alpha){paint.setAlpha(alpha);}
+            @Override public void setColorFilter(android.graphics.ColorFilter filter){paint.setColorFilter(filter);}
+            @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+            @Override public int getIntrinsicWidth(){return dp(22);}
+            @Override public int getIntrinsicHeight(){return dp(22);}
+        });
+        return b;
+    }
     void style(AlertDialog d){
         if(d.getWindow()!=null)d.getWindow().setBackgroundDrawable(rounded(surface,26,true));
         for(int which:new int[]{-1,-2,-3}){

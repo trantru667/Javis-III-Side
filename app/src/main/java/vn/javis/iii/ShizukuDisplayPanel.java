@@ -28,7 +28,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     static void selfTestPressed(int id){if(isTestDisplay(id))testPassed=true;}
     static boolean active(){return live!=null;}
     static boolean isTestDisplay(int id){return id>0 && id==testId && active();}
-    private static final int REQ=4212,DPI=280;
+    private static final int REQ=4213,DPI=280;
     private final Application app;
     private final FloatSession.Host host;
     private final ComponentName component;
@@ -41,6 +41,10 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     private Button permissionButton;
     private LaunchPromptPolicy.Permit promptPermit;
     private Activity owner;
+    private java.lang.ref.WeakReference<Activity> launchOwner;
+    private long observeUntil;
+    private HyperOsLaunchPrompt.Observation lastMain,lastSecondary,seenMain,seenSecondary;
+    private TextView locationStatus;
     private AlertDialog dialog;
     private TextView status;
     private Button connect;
@@ -110,7 +114,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         try{orientation=app.getPackageManager().getActivityInfo(c,0).screenOrientation;}catch(PackageManager.NameNotFoundException ignored){}
         profile=SideDisplayProfile.choose(profilePrefs.getString(c.flattenToString(),null),orientation);
         args=new Shizuku.UserServiceArgs(new ComponentName(a,ShizukuDisplayService.class))
-            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123013);
+            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123014);
     }
     private boolean current(Attempt a){return !closed&&!stopping&&attempt==a;}
     private void open(Activity a){
@@ -120,7 +124,14 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         owner=a;SideUi ui=new SideUi(a);
         LinearLayout box=new LinearLayout(ui.context());box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(22),ui.dp(20),ui.dp(22),ui.dp(16));
-        box.addView(ui.label("Màn hình ảo · Shizuku",21,true));
+        LinearLayout header=new LinearLayout(ui.context());header.setOrientation(LinearLayout.HORIZONTAL);header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading=ui.label("Màn hình ảo · Shizuku",19,true);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton hide=ui.icon("Ẩn bảng",false);hide.setOnClickListener(v->hidePanel());
+        ImageButton end=ui.icon("Đóng phiên",true);end.setOnClickListener(v->close());
+        LinearLayout.LayoutParams hi=new LinearLayout.LayoutParams(ui.dp(44),ui.dp(44));hi.leftMargin=ui.dp(4);header.addView(hide,hi);
+        LinearLayout.LayoutParams ei=new LinearLayout.LayoutParams(ui.dp(44),ui.dp(44));ei.leftMargin=ui.dp(6);header.addView(end,ei);
+        box.addView(header);
         box.addView(ui.label(name+"  ·  Không root  /  ADB",13,false));
         profileSelect=new RadioGroup(ui.context());profileSelect.setOrientation(RadioGroup.HORIZONTAL);
         RadioButton portrait=new RadioButton(ui.context());portrait.setId(1201);portrait.setText("Dọc · 720×1280");
@@ -139,6 +150,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             updatePreviewSize(a,ui);
         });
         status=ui.label(report,14,false);status.setPadding(0,ui.dp(7),0,ui.dp(8));box.addView(status);
+        locationStatus=ui.label("",12,false);locationStatus.setVisibility(View.GONE);box.addView(locationStatus);
         preview=new ImageView(ui.context());preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         preview.setBackground(ui.rounded(ui.inset,16,false));
         preview.setClipToOutline(true);
@@ -165,12 +177,6 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         permissionButton=ui.button("Quyền HyperOS",false);
         permissionButton.setOnClickListener(v->permissionOptions());
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,ui.dp(44));pp.topMargin=ui.dp(8);box.addView(permissionButton,pp);
-        LinearLayout row=new LinearLayout(ui.context());row.setOrientation(LinearLayout.HORIZONTAL);
-        Button hide=ui.button("Ẩn bảng",false);hide.setOnClickListener(v->{if(attempt==null&&!waiting){close();return;}detachUi();});
-        Button end=ui.button("Đóng phiên",false);end.setOnClickListener(v->close());
-        LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,ui.dp(48),1);hp.rightMargin=ui.dp(6);row.addView(hide,hp);
-        LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(0,ui.dp(48),1);ep.leftMargin=ui.dp(6);row.addView(end,ep);
-        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,ui.dp(48));rp.topMargin=ui.dp(8);box.addView(row,rp);
         ScrollView scroll=new ScrollView(ui.context());scroll.setFillViewport(true);scroll.addView(box);
         final AlertDialog d=SideUi.builder(a).setView(scroll).create();dialog=d;
         d.setOnDismissListener(which->{if(dialog==d){
@@ -187,8 +193,9 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,height);lp.gravity=Gravity.CENTER_HORIZONTAL;
         preview.setLayoutParams(lp);
     }
+    private void hidePanel(){if(attempt==null&&!waiting){close();return;}detachUi();}
     private void detachUi(){
-        setVisible(false);AlertDialog old=dialog;dialog=null;preview=null;status=null;connect=null;profileSelect=null;permissionButton=null;owner=null;
+        setVisible(false);AlertDialog old=dialog;dialog=null;preview=null;status=null;connect=null;profileSelect=null;permissionButton=null;locationStatus=null;owner=null;
         if(old!=null){old.setOnDismissListener(null);try{old.dismiss();}catch(RuntimeException ignored){}}
     }
     private void setVisible(boolean value){
@@ -199,6 +206,11 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     }
     private void refreshUi(){
         if(status!=null)status.setText(report+(inputFault==null?"":"\n"+inputFault)+(attempt!=null&&!holdReady?(holdUnavailable?"\nDịch vụ nền chưa được cấp; chỉ kiểm tra khi Javis đang hiển thị.":"\nĐang chờ dịch vụ giữ phiên nền."):""));
+        if(locationStatus!=null){
+            String info=locationEvidence();
+            locationStatus.setVisibility(info.isEmpty()?View.GONE:View.VISIBLE);
+            locationStatus.setText(info);
+        }
         if(profileSelect!=null){
             boolean enabled=attempt==null&&!waiting&&!stopping&&!closed;
             for(int i=0;i<profileSelect.getChildCount();i++)profileSelect.getChildAt(i).setEnabled(enabled);
@@ -211,7 +223,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     private void setReport(String msg){report=msg;refreshUi();}
     private void start(){
         if(closed||!visible||attempt!=null||waiting||stopping||owner==null)return;
-        fault=null;inputFault=null;promptPermit=null;
+        fault=null;inputFault=null;promptPermit=null;clearObservation();
         try{
             if(!Shizuku.pingBinder()){setReport("SHIZUKU_OFFLINE · Khởi động bằng Wireless Debugging.");return;}
             if(Shizuku.isPreV11()||Shizuku.getVersion()<13){setReport("SHIZUKU_OLD · Cần UserService v13+.");return;}
@@ -277,15 +289,45 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         }
         // Do not initiate a third-party Activity after the user has hidden the UI.
         if(!visible||owner==null){fail("LAUNCH_PAUSED · Mở lại và kết nối để kiểm tra.");return;}
+        final Activity caller=owner;
         try{
             if(!app.getPackageManager().hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)){fail("SECONDARY_ACTIVITY_UNSUPPORTED");return;}
             Intent intent=Intent.makeMainActivity(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
             ActivityManager am=owner.getSystemService(ActivityManager.class);
             if(am==null||!am.isActivityStartAllowedOnDisplay(owner,id,intent)){fail("APP_LAUNCH_DENIED · Android từ chối mở app.");return;}
-            testId=id;owner.startActivity(intent,ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());
+            testId=id;
+            if(!component.getPackageName().equals(app.getPackageName())){
+                // Leave the actual permission UI unobstructed on display zero BEFORE asking Android to launch.
+                // No Home, no relaunch, no automatic answer; the selected secondary display stays alive.
+                if(caller.getDisplay()!=null&&caller.getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY){
+                    launchOwner=new java.lang.ref.WeakReference<>(caller);
+                    observeUntil=SystemClock.uptimeMillis()+30000L;
+                }
+                detachUi();
+                FloatSession.toast("Màn ảo đã sẵn sàng. Nếu HyperOS hỏi quyền, chọn trên màn chính rồi mở lại Màn hình ảo.");
+            }
+            caller.startActivity(intent,ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());
             setReport("Display #"+id+" · Đang xác nhận cửa sổ…");
             watch(a);
-        }catch(RuntimeException e){fail("APP_LAUNCH_FAILED · "+e.getClass().getSimpleName());}
+        }catch(RuntimeException e){fail("APP_LAUNCH_FAILED · "+e.getClass().getSimpleName());if(!visible&&!caller.isFinishing()&&!caller.isDestroyed()&&caller.hasWindowFocus())open(caller);}
+    }
+    private void clearObservation(){
+        observeUntil=0;launchOwner=null;lastMain=null;lastSecondary=null;seenMain=null;seenSecondary=null;
+    }
+    private void observeLaunch(){
+        Activity foreground=launchOwner==null?null:launchOwner.get();
+        if(foreground==null||foreground.isDestroyed()||foreground.isFinishing()||SystemClock.uptimeMillis()>=observeUntil)return;
+        AccessibilityService svc=host.inputService();
+        lastMain=HyperOsLaunchPrompt.observe(app,svc,Display.DEFAULT_DISPLAY,name);
+        lastSecondary=HyperOsLaunchPrompt.observe(app,svc,id,name);
+        if(lastMain.matched())seenMain=lastMain;
+        if(lastSecondary.matched())seenSecondary=lastSecondary;
+    }
+    private String locationEvidence(){
+        if(lastMain==null||lastSecondary==null)return "";
+        String result=seenMain!=null&&seenSecondary!=null?"Đã thấy câu hỏi trên cả hai màn":
+            seenMain!=null?"Đã thấy popup trên màn chính":seenSecondary!=null?"Đã thấy popup trên màn ảo":"Chưa định vị được popup qua Trợ năng";
+        return result+"\n"+(seenMain==null?lastMain:seenMain).description()+"\n"+(seenSecondary==null?lastSecondary:seenSecondary).description();
     }
     private boolean targetVisible(){
         if(!valid())return false;
@@ -331,6 +373,9 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     }
     private void permissionOptions(){
         if(closed||owner==null||!visible)return;
+        if(lastMain!=null&&lastMain.matched()&&SystemClock.uptimeMillis()<observeUntil){
+            detachUi();return;
+        }
         HyperOsLaunchPrompt p=prompt();
         if(p!=null&&(inputFault==null||!inputFault.startsWith("HYPEROS_INPUT_DENIED"))){
             // This button only arms the next physical tap; it never chooses a permission action.
@@ -341,10 +386,10 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         promptPermit=null;
         final Activity a=owner;
         SideUi.builder(a).setTitle("Quyền HyperOS · Tự xử lý")
-            .setMessage("Mở trang ứng dụng trên màn hình chính để bạn tự quản lý quyền khởi chạy liên kết. Javis không tự cấp quyền.")
+            .setMessage("Nếu HyperOS hỏi ở màn chính, hãy ẩn bảng để chạm trực tiếp, không cần về Home. Bạn cũng có thể mở Cài đặt để tự quản lý quyền khởi chạy liên kết.")
             .setPositiveButton("Quyền Javis",(d,w)->openPermissionSettings(a,app.getPackageName()))
             .setNeutralButton("Quyền app đích",(d,w)->openPermissionSettings(a,component.getPackageName()))
-            .setNegativeButton("Quản lý ứng dụng",(d,w)->openPermissionSettings(a,null)).show();
+            .setNegativeButton("Xem màn chính",(d,w)->detachUi()).show();
     }
     private void openPermissionSettings(Activity a,String pkg){
         if(closed||owner!=a||a.isDestroyed())return;
@@ -357,12 +402,15 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     }
     private void updateEvidence(){
         if(!valid()){verified=false;return;}
+        observeLaunch();
         HyperOsLaunchPrompt p=prompt();
+        boolean primaryPrompt=lastMain!=null&&lastMain.matched()&&SystemClock.uptimeMillis()<observeUntil;
         boolean mapped=geometryMatches();
-        verified=visible&&mapped&&p==null&&targetVisible();
+        verified=visible&&mapped&&!primaryPrompt&&p==null&&targetVisible();
         if(p==null||promptPermit!=null&&!promptPermit.matches(p.display,p.window,p.packageName,SystemClock.uptimeMillis()))promptPermit=null;
-        if(permissionButton!=null)permissionButton.setText(p==null||(inputFault!=null&&inputFault.startsWith("HYPEROS_INPUT_DENIED"))?"Quyền HyperOS":promptPermit==null?"Xử lý popup quyền":"Đã mở 1 lần chạm");
+        if(permissionButton!=null)permissionButton.setText(primaryPrompt?"Xem popup màn chính":p==null||(inputFault!=null&&inputFault.startsWith("HYPEROS_INPUT_DENIED"))?"Quyền HyperOS":promptPermit==null?"Xử lý popup quyền":"Đã mở 1 lần chạm");
         if(!visible)setReport("Display #"+id+" · Đang giữ phiên · Tạm dừng cảm ứng.");
+        else if(primaryPrompt)setReport("Display #"+id+" · Popup quyền trên màn chính. Ẩn bảng và tự chọn, không cần về Home.");
         else if(!mapped)setReport("Display #"+id+" · Kích thước/hướng thực tế khác preset · Đóng phiên, chọn lại dọc/ngang.");
         else if(p!=null)setReport("Display #"+id+" · HyperOS chờ bạn cấp quyền. "+(promptPermit==null?"Bấm Xử lý popup quyền.":"Chạm trực tiếp một nút trong 20 giây."));
         else if(verified)setReport("Display #"+id+" · "+profile.width+"×"+profile.height+" · Đã xác nhận · Chạm thử (chưa hỗ trợ bàn phím/agent).");
@@ -376,10 +424,11 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             fail("SHIZUKU_PERMISSION_LOST · Phiên đã dừng.");return;
         }}catch(RuntimeException e){fail("SHIZUKU_DISCONNECTED · Phiên đã dừng.");return;}
         updateEvidence();
-        main.postDelayed(()->watch(a),750);
+        main.postDelayed(()->watch(a),SystemClock.uptimeMillis()<observeUntil?350:750);
     }
     private void tap(float x,float y){
         if(!visible||preview==null||!geometryMatches())return;
+        if(lastMain!=null&&lastMain.matched()&&SystemClock.uptimeMillis()<observeUntil)return;
         float[] point=profile.map(x,y,preview.getWidth(),preview.getHeight());
         if(point==null)return;
         try{
@@ -415,7 +464,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         if(fault==null)fault=msg;setReport(fault);stop();
     }
     private void stop(){
-        verified=false;testId=-1;id=-1;waiting=false;inputFault=null;promptPermit=null;
+        verified=false;observeUntil=0;launchOwner=null;testId=-1;id=-1;waiting=false;inputFault=null;promptPermit=null;
         Attempt a=attempt;attempt=null; // Fence callbacks from intentional teardown or previous connection.
         long oldHold=holdToken;holdToken=0;holdReady=false;
         if(oldHold!=0)ShizukuHoldService.stop(app);
@@ -446,7 +495,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     }
     private void finishClose(){if(live==this){live=null;StandardDisplay.setShizukuGuard(false);}}
     @Override public void onActivityStarted(Activity a){if(a==owner&&dialog!=null&&dialog.isShowing())setVisible(true);}
-    @Override public void onActivityStopped(Activity a){if(a==owner)setVisible(false);}
+    @Override public void onActivityStopped(Activity a){if(a==owner)setVisible(false);if(launchOwner!=null&&a==launchOwner.get())observeUntil=0;}
     @Override public void onActivityDestroyed(Activity a){if(a==owner)detachUi();}
     @Override public void onActivityCreated(Activity a,Bundle b){}
     @Override public void onActivityResumed(Activity a){}

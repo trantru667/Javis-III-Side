@@ -74,6 +74,7 @@ phase=shizuku
 python3 javis/test-shizuku.py
 python3 javis/test-side-backend.py
 python3 javis/test-side-v12.py
+python3 javis/test-side-v13.py
 phase=artifacts
 prefix="Javis-III-$version-Side"
 cp "$work/ci.apk" "$out/$prefix-CI-only.apk"

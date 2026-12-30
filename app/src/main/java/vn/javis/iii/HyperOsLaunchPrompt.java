@@ -27,7 +27,7 @@ final class HyperOsLaunchPrompt {
     private static final class Scan {
         final StringBuilder text=new StringBuilder();
         final ArrayList<Rect> rects=new ArrayList<>();
-        int mask,count;
+        int mask,labelMask,count;
     }
     private static void scan(AccessibilityNodeInfo node,Scan out,int width,int height,int depth){
         if(node==null||depth>12||out.count++>=160||node.isPassword()||node.isEditable())return;
@@ -37,6 +37,7 @@ final class HyperOsLaunchPrompt {
         if(desc!=null&&out.text.length()<8192)out.text.append(desc).append(' ');
         int action=LaunchPromptPolicy.action(label==null?String.valueOf(desc):label.toString());
         if(action!=0&&node.isVisibleToUser()&&node.isEnabled()){
+            out.labelMask|=1<<action;
             AccessibilityNodeInfo clickable=node;
             for(int i=0;i<2&&clickable!=null&&!clickable.isClickable();i++)clickable=clickable.getParent();
             Rect r=new Rect();
@@ -49,6 +50,41 @@ final class HyperOsLaunchPrompt {
             }
         }
         for(int i=0;i<node.getChildCount()&&out.count<160;i++)scan(node.getChild(i),out,width,height,depth+1);
+    }
+    /** Read-only check for the exact launch question. No coordinates or input on display zero.
+     * Only known installed system packages are inspected; unrelated windows' text is never read.
+     */
+    static final class Observation {
+        final int display,windows,systemWindows,window;
+        final String packageName;
+        Observation(int d,int n,int sys,int w,String p){display=d;windows=n;systemWindows=sys;window=w;packageName=p;}
+        boolean matched(){return packageName!=null;}
+        String description(){
+            if(matched())return "Display #"+display+" · "+packageName+" · cửa sổ #"+window;
+            return "Display #"+display+" · "+(windows<0?"không đọc được Trợ năng":windows+" cửa sổ, "+systemWindows+" cửa sổ hệ thống nhận biết được");
+        }
+    }
+    static Observation observe(Context ctx,AccessibilityService svc,int display,String targetName){
+        if(svc==null||display<0)return new Observation(display,-1,0,-1,null);
+        try{
+            List<AccessibilityWindowInfo> ws=svc.getWindowsOnAllDisplays().get(display);
+            if(ws==null)return new Observation(display,-1,0,-1,null);
+            String source=ctx.getApplicationInfo().loadLabel(ctx.getPackageManager()).toString();
+            int sys=0,window=-1,layer=Integer.MIN_VALUE;String matched=null;
+            for(AccessibilityWindowInfo w:ws){
+                if(w.getDisplayId()!=display||(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION&&w.getType()!=AccessibilityWindowInfo.TYPE_SYSTEM))continue;
+                AccessibilityNodeInfo root=w.getRoot();
+                if(root==null||root.getPackageName()==null)continue;
+                String pkg=root.getPackageName().toString();
+                if(!system(ctx,pkg))continue;
+                sys++;
+                Scan scan=new Scan();scan(root,scan,0,0,0);
+                if((scan.labelMask&(1<<3))==0||(scan.labelMask&((1<<1)|(1<<2)))==0)continue;
+                if(!LaunchPromptPolicy.launchQuestion(scan.text.toString(),source,targetName))continue;
+                if(w.getLayer()>layer){window=w.getId();layer=w.getLayer();matched=pkg;}
+            }
+            return new Observation(display,ws.size(),sys,window,matched);
+        }catch(RuntimeException unavailable){return new Observation(display,-1,0,-1,null);}
     }
     static HyperOsLaunchPrompt find(Context ctx,AccessibilityService svc,int id,SideDisplayProfile profile,String targetName){
         if(svc==null||id<=0)return null;
