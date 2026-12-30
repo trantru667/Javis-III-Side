@@ -274,6 +274,9 @@
             android:exported="true" android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+        <service android:name="vn.javis.iii.ShizukuHoldService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started local secondary display session with visible stop control" />
+        </service>
         <activity android:name="vn.javis.iii.StandardDisplayTestActivity" android:exported="false" android:taskAffinity="vn.javis.iii.side.d.selftest" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 

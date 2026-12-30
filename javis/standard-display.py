@@ -32,6 +32,9 @@ manifest=p.read_text()
 assert '</application>' in manifest and 'API_V23' not in manifest
 manifest=manifest.replace('</application>', """<provider android:name="vn.javis.iii.JavisShizukuProvider" android:authorities="vn.javis.iii.side.d.shizuku" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+        <service android:name="vn.javis.iii.ShizukuHoldService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started local secondary display session with visible stop control" />
+        </service>
     </application>""", 1)
 manifest=manifest.replace('</manifest>', '<uses-permission android:name="moe.shizuku.manager.permission.API_V23" />\n</manifest>',1)
 p.write_text(manifest)

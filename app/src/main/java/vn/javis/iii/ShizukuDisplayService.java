@@ -24,6 +24,7 @@ public final class ShizukuDisplayService extends Binder {
     private final Context app;
     private final int callerUid;
     private VirtualDisplay display;
+    private boolean retired;
     private Surface ownedSurface;
     private IBinder lease;
     private java.util.Timer expiry;
@@ -58,7 +59,7 @@ public final class ShizukuDisplayService extends Binder {
     }
     private Bundle create(Surface surface, IBinder client,int w,int h,int dpi){
         Bundle b=new Bundle();
-        if(display!=null || surface==null || !surface.isValid() || client==null || !ShizukuPolicy.validSize(w,h,dpi)){
+        if(retired || display!=null || surface==null || !surface.isValid() || client==null || !ShizukuPolicy.validSize(w,h,dpi)){
             if(surface!=null)surface.release();b.putString("code","INVALID_REQUEST");return b;
         }
         ownedSurface=surface;
@@ -89,6 +90,7 @@ public final class ShizukuDisplayService extends Binder {
         catch(Exception unavailable){b.putString("code","SHELL_CONTEXT_OR_DISPLAY_ERROR");release();return b;}
     }
     private void release(){
+        retired=true;
         if(expiry!=null){expiry.cancel();expiry=null;}
         if(display!=null){try{display.release();}catch(RuntimeException ignored){}display=null;}
         if(ownedSurface!=null){try{ownedSurface.release();}catch(RuntimeException ignored){}ownedSurface=null;}

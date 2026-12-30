@@ -44,7 +44,7 @@ final class SideLauncher {
     }
     static void show(Activity a, SideTarget chosen) {
         if (!current(a,chosen)) return;
-        if (ShizukuDisplayPanel.active()) { toast("Đóng bảng thử Shizuku trước."); return; }
+        if (ShizukuDisplayPanel.active()) { ShizukuDisplayPanel.reveal(a); return; }
         Host h=touchHost();
         if (!h.enabled()) {
             toast("Bật Cài đặt → Công cụ → Màn hình ảo chạy nền rồi mở lại.");
@@ -148,16 +148,22 @@ final class SideLauncher {
         android.widget.RadioGroup modes=new android.widget.RadioGroup(ui.context());
         modes.setOrientation(android.widget.RadioGroup.VERTICAL);
         android.widget.RadioButton root=new android.widget.RadioButton(ui.context());
-        root.setId(1001);root.setText("Root / LSPosed");root.setTextColor(ui.text);
+        root.setId(SideBackend.ROOT);root.setText("Root / LSPosed");root.setTextColor(ui.text);
         android.widget.RadioButton noRoot=new android.widget.RadioButton(ui.context());
-        noRoot.setId(1002);noRoot.setText("API Android chuẩn · Thử nghiệm");noRoot.setTextColor(ui.text);
+        noRoot.setId(SideBackend.STANDARD);noRoot.setText("API Android chuẩn · Thử nghiệm");noRoot.setTextColor(ui.text);
         android.widget.RadioButton shizuku=new android.widget.RadioButton(ui.context());
-        shizuku.setId(1003);shizuku.setText("Shizuku · ADB không root");shizuku.setTextColor(ui.text);
+        shizuku.setId(SideBackend.SHIZUKU);shizuku.setText("Shizuku · ADB không root");shizuku.setTextColor(ui.text);
         for(android.widget.RadioButton rb:new android.widget.RadioButton[]{root,noRoot,shizuku}){
             rb.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));modes.addView(rb);
             rb.setEnabled(previous==null);
         }
-        modes.check(previous!=null&&StandardDisplay.active()?1002:1001);
+        android.content.SharedPreferences backendPrefs=activity.getSharedPreferences("javis_side_backend",Activity.MODE_PRIVATE);
+        modes.check(previous!=null?(StandardDisplay.active()?SideBackend.STANDARD:SideBackend.ROOT):
+            SideBackend.fromPreference(backendPrefs.getString("preferred_backend",null)));
+        modes.setOnCheckedChangeListener((group,mode)->{
+            if(previous==null&&SideBackend.valid(mode))
+                backendPrefs.edit().putString("preferred_backend",SideBackend.toPreference(mode)).apply();
+        });
         view.addView(modes,-1,-2);
         TextView empty=ui.label("",14,false);
         empty.setPadding(dp,dp,dp,dp);

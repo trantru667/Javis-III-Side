@@ -39,8 +39,19 @@ for marker in ['linkToDeath','checkSelfPermission("android.permission.ADD_TRUSTE
 for bad in ['Runtime.getRuntime','ProcessBuilder','setenforce','pm grant','setDisplayImePolicy','ALWAYS_UNLOCKED']:
     assert bad not in service,bad
 for marker in ['Shizuku.getUid()!=2000','Shizuku.requestPermission','Shizuku.bindUserService','Shizuku.unbindUserService',
-               'isActivityStartAllowedOnDisplay(activity,id,intent)','setLaunchDisplayId(id)','setDisplayId(id)','targetVisible()',
+               'isActivityStartAllowedOnDisplay(owner,id,intent)','setLaunchDisplayId(id)','setDisplayId(id)','targetVisible()',
                'StandardDisplay.setShizukuGuard(true)','StandardDisplay.setShizukuGuard(false)','testPassed']:
     assert marker in panel,marker
 assert 'ShizukuDisplayPanel.show' in launcher and 'SideUi.builder' in launcher
-print('PASS: Shizuku lifecycle, explicit consent, display-target and UI routing contracts')
+assert 'Attempt a=attempt;attempt=null' in panel
+assert 'if(current(this))fail("SERVICE_DISCONNECTED' in panel
+assert 'if(fault==null)fault=msg' in panel
+assert 'onActivityStopped' in panel and 'setVisible(false)' in panel
+assert 'private void detachUi()' in panel and 'old.dismiss()' in panel
+assert 'ShizukuDisplayPanel.reveal(a)' in launcher
+assert 'preferred_backend' in launcher and 'setOnCheckedChangeListener' in launcher
+frames=(src/'ShizukuFrames.java').read_text()
+assert 'ImageReader.newInstance' in frames and 'acquireLatestImage' in frames and 'void visible' in frames
+assert 'TextureView' not in panel
+assert 'ShizukuHoldService.start(app,holdToken)' in panel and 'ShizukuHoldService.stop(app)' in panel
+print('PASS: Shizuku lifecycle, detachable frame surface, explicit consent, display-target and UI routing contracts')
