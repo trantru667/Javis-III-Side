@@ -3,6 +3,7 @@ import re,struct,sys,zipfile
 from pathlib import Path
 fields=set()
 methods=set()
+public_methods=set()
 classes=set()
 def scan(blob):
     def unpack(kind,offset): return struct.unpack_from('<'+kind,blob,offset)
@@ -49,6 +50,7 @@ def scan(blob):
                 else:
                     _,pos=leb(pos)
                     methods.add(ms[idx])
+                    if access&1 and u(item+4)&1: public_methods.add(ms[idx])
 with zipfile.ZipFile(sys.argv[1]) as z:
     for name in ['classes.dex','classes2.dex']: scan(z.read(name))
 src=Path(__file__).with_name('EtaHost.smali').read_text()
@@ -93,4 +95,7 @@ assert len(bridge)==2
 refs.update(bridge)
 refs={s for s in refs if not s.startswith(('Ljava/','Landroid/'))}
 assert refs <= methods|fields, sorted(refs-(methods|fields))
+# Eta calls the Javis hooks from another package. Adapter constructors are local.
+hooks={s for s in refs&methods if s.startswith('Lvn/javis/iii/') and '-><init>' not in s}
+assert hooks <= public_methods, sorted(hooks-public_methods)
 print('PASS:',len(refs),'adapter references resolved across',len(classes),'DEX classes')

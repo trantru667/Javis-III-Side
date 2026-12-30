@@ -68,7 +68,7 @@ public final class ScreenLink {
             LOCK.notifyAll();
         }
     }
-    static void frame() {
+    public static void frame() {
         synchronized(LOCK) {
             if(held==0) until=0;
             LOCK.notifyAll();
