@@ -1,0 +1,84 @@
+name: Javis III Side
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'javis/**'
+      - 'version.properties'
+      - '.github/workflows/javis-side.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'javis/**'
+      - 'version.properties'
+      - '.github/workflows/javis-side.yml'
+permissions:
+  contents: read
+concurrency:
+  group: side-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test versioning on a local Git remote
+        run: python3 javis/test-versioning.py
+      - name: Select APK metadata from successful Git tags
+        id: version
+        run: python3 javis/versioning.py plan | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends python3-lxml ripgrep unzip
+      - name: Package and verify with a temporary test key
+        run: |
+          export PATH="$JAVA_HOME/bin:/usr/bin:$PATH"
+          bash javis/ci.sh
+      - name: Save report and test artifacts
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Javis-Side-${{ steps.version.outputs.name }}-CI-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-result/summary.txt
+            ci-result/*-CI-only.apk
+            ci-result/*-unsigned.apk
+            ci-result/SHA256SUMS
+          retention-days: 5
+          if-no-files-found: warn
+
+  tag:
+    needs: build
+    if: github.repository == 'trantru667/Javis-III-Side' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+      - name: Tag the tested version and commit its metadata together
+        env:
+          VERIFIED_NAME: ${{ needs.build.outputs.name }}
+          VERIFIED_CODE: ${{ needs.build.outputs.code }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 javis/versioning.py publish "$VERIFIED_NAME" "$VERIFIED_CODE"

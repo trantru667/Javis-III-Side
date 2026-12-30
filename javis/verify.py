@@ -1,0 +1,49 @@
+"""Usage: BUILD_TOOLS=/path/to/build-tools python3 verify.py base.apk fork.apk"""
+import os,sys,subprocess,re
+from zipfile import ZipFile
+from pathlib import Path
+from lxml import etree as E
+bt=Path(os.environ["BUILD_TOOLS"])
+base,fork=sys.argv[1:]
+def dump(apk,what,*args):
+    return subprocess.check_output([bt/'aapt','dump',what,apk,*args],text=True,errors='replace')
+def resources(apk):
+    return dict(re.findall(r'spec resource (0x\w+) [^:]+:([^:]+):',dump(apk,'resources')))
+a,b=resources(base),resources(fork)
+print(len(a),len(b),'resource IDs',sum(a[k]!=b.get(k) for k in a),'different')
+assert a and all(b.get(k)==name for k,name in a.items()) and (set(b)-set(a))=={'0x7f0c0f7f'} and b['0x7f0c0f7f']=='string/javis_gemini_app_note',[(k,a[k],b.get(k)) for k in a if a[k]!=b.get(k)][:5]
+def perms(apk):
+    return sorted(s.replace('io.github.mangi.eta','vn.javis.iii.side') for s in dump(apk,'permissions').splitlines() if 'permission' in s)
+assert perms(base)==perms(fork)
+print('Permission declarations:',len(perms(base)))
+with ZipFile(base) as z,ZipFile(fork) as f:
+    assert f.testzip() is None
+    first=f.read("classes.dex")
+    second=f.read("classes2.dex")
+    for marker in [b'javis-gemini-app',b'Lvn/javis/iii/EtaHost;',b'Lvn/javis/iii/GeminiPilot;',b'GEMINI_APP_PILOT']:
+        assert marker in first,marker
+    for marker in [b"Lvn/javis/iii/GeminiPilot;",b"Lvn/javis/iii/GeminiPicker;",b"com.google.android.apps.bard",b"setLaunchDisplayId",b"getWindowsOnAllDisplays"]:
+        assert marker in second,marker
+    for marker in [b"x-goog-api-key",b"getRootInActiveWindow",b"performGlobalAction",b"getClipboard",b"HttpURLConnection",b"getPrimaryClip"]:
+        assert marker not in second,marker
+    def content(z):
+        return {p:z.read(p) for p in z.namelist() if p.startswith(('lib/','assets/')) and not p.startswith('assets/dexopt/')}
+    assert content(z)==content(f)
+    assert f.read('res/xml/voice_interaction_service.xml')==z.read('res/N8.xml')
+    print('Equal assets and native libraries:',len(content(z)))
+badge=dump(fork,'badging')
+from versioning import read_version
+version,code=read_version()
+assert f"versionName='{version}'" in badge and f"versionCode='{code}'" in badge
+manifest=dump(fork,'xmltree','AndroidManifest.xml')
+assert re.search(r'vn.javis.iii.GeminiPicker.*?android:exported.*?0x0',manifest,re.S)
+for label in ["package: name='vn.javis.iii.side'","application-label-vi:'Javis III Side'","name='io.github.mangi.eta.ui.MainActivity'","sdkVersion:'34'","native-code: 'arm64-v8a'"]:
+    assert label in badge,label
+assert '"vi"' in dump(fork,'xmltree','res/xml/locales_config.xml')
+res=Path(__file__).resolve().parents[1]/'app/src/main/res'
+vi=E.parse(res/'values-vi/javis_vi.xml').getroot()
+labels={x.get('name') for x in vi}
+assert len(labels)==len(vi)
+print(len(labels),'unique translations')
+for binary,opts in [('dexdump',['-c']),('zipalign',['-c','-P','16','4']),('apksigner',['verify','--verbose'])]:
+    subprocess.run([bt/binary,*opts,fork],check=True)

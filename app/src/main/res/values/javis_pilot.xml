@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="javis_gemini_app_note">Experimental · uses the Gemini app on a virtual display. No API key. One image from text.</string>
+</resources>
