@@ -147,7 +147,7 @@ public final class FloatSession {
         if (a==null || a.isFinishing() || a.isDestroyed() || a!=last.get() ||
             (old!=null && old.isShowing() && old.getOwnerActivity()==a)) return;
         String[] titles={"Tự động  ·  Đóng sau mỗi lượt","Giữ phiên  ·  Ẩn cửa sổ khi nghỉ","Ghim cửa sổ  ·  Giữ trên màn hình"};
-        AlertDialog.Builder b=new AlertDialog.Builder(a)
+        AlertDialog.Builder b=SideUi.builder(a)
             .setTitle("Màn hình ảo giữa các lượt")
             .setSingleChoiceItems(titles,mode(),(d,n)->{
                 d.dismiss();
@@ -162,6 +162,7 @@ public final class FloatSession {
         });
         dialog=new WeakReference<>(box);
         box.show();
+        new SideUi(a).style(box);
         prefs.edit().putBoolean("introduced",true).apply();
     }
 

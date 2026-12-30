@@ -31,3 +31,7 @@ print(len(tree.getroot()),'Vietnamese entries in APK')
 # Separate launcher and accessibility names make it possible to keep both installations.
 for p in root.glob('values*/strings.xml'):
     edit(p,lambda s:re.sub(r'(<string name="(?:app_name|agent_accessibility_label)"[^>]*>[^<]*?)Javis III(?! Side)',r'\1Javis III Side D',s))
+
+# License for the bundled pinned Shizuku API artifacts.
+from shutil import copyfile
+copyfile(source.parent/'assets/licenses/shizuku-api-MIT.txt', root.parent/'assets/licenses/shizuku-api-MIT.txt')

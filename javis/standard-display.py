@@ -26,3 +26,12 @@ replace(p,'    :touch_fallback\n    iget-object v1, v1, Lm37;->k:Ln37;', '    :t
 from pathlib import Path
 p=Path('decoded/AndroidManifest.xml')
 replace(p,'</application>','    <activity android:name="vn.javis.iii.StandardDisplayTestActivity" android:exported="false" android:taskAffinity="vn.javis.iii.side.d.selftest" android:theme="@android:style/Theme.Material.Light.NoActionBar" />\n    </application>')
+
+# Add the official Shizuku provider protected by the platform permission.
+manifest=p.read_text()
+assert '</application>' in manifest and 'API_V23' not in manifest
+manifest=manifest.replace('</application>', """<provider android:name="vn.javis.iii.JavisShizukuProvider" android:authorities="vn.javis.iii.side.d.shizuku" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+    </application>""", 1)
+manifest=manifest.replace('</manifest>', '<uses-permission android:name="moe.shizuku.manager.permission.API_V23" />\n</manifest>',1)
+p.write_text(manifest)

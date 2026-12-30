@@ -16,7 +16,6 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -45,13 +44,14 @@ final class SideLauncher {
     }
     static void show(Activity a, SideTarget chosen) {
         if (!current(a,chosen)) return;
+        if (ShizukuDisplayPanel.active()) { toast("Đóng bảng thử Shizuku trước."); return; }
         Host h=touchHost();
         if (!h.enabled()) {
             toast("Bật Cài đặt → Công cụ → Màn hình ảo chạy nền rồi mở lại.");
             return;
         }
         if (h.inputService()==null && !Settings.canDrawOverlays(a)) {
-            new AlertDialog.Builder(a).setTitle("Quyền hiển thị")
+            SideUi.builder(a).setTitle("Quyền hiển thị")
                 .setMessage("Bật Trợ năng cho Javis III để điều khiển bằng tay, hoặc cấp quyền hiển thị trên ứng dụng khác để xem.")
                 .setPositiveButton("Trợ năng",(d,w)->settings(a,new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 .setNeutralButton("Cửa sổ nổi",(d,w)->settings(a,new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -74,13 +74,13 @@ final class SideLauncher {
             return;
         }
         if (!owns(chosen,token)) {
-            new AlertDialog.Builder(a).setTitle("Phiên của cuộc trò chuyện khác")
+            SideUi.builder(a).setTitle("Phiên của cuộc trò chuyện khác")
                 .setMessage("Quay lại chat đã mở màn hình để tiếp tục. Đóng phiên sẽ kết thúc màn hình ảo đó.")
                 .setNegativeButton("Giữ nguyên", null)
                 .setPositiveButton("Đóng phiên cũ",(d,w)->launcher.closePrevious()).show();
             return;
         }
-        new AlertDialog.Builder(a).setTitle("Màn hình ảo")
+        SideUi.builder(a).setTitle("Màn hình ảo")
             .setItems(new String[]{"Hiện lại cửa sổ","Mở ứng dụng khác","Đóng phiên"},(d,w)->{
                 if (w==0) launcher.launch(null);
                 if (w==1) launcher.pick();
@@ -131,32 +131,50 @@ final class SideLauncher {
     }
     private void pick() {
         if (!current(activity,chat)) return;
-        LinearLayout view=new LinearLayout(activity);
+        SideUi ui=new SideUi(activity);
+        LinearLayout view=new LinearLayout(ui.context());
         view.setOrientation(LinearLayout.VERTICAL);
         int dp=Math.round(activity.getResources().getDisplayMetrics().density*16);
         view.setPadding(dp,dp/2,dp,0);
-        EditText search=new EditText(activity);
+        EditText search=new EditText(ui.context());
         search.setHint("Tìm ứng dụng hoặc tên gói");
         search.setSingleLine(true);
+        search.setTextColor(ui.text);search.setHintTextColor(ui.muted);
+        search.setBackground(ui.rounded(ui.inset,18,false));search.setPadding(dp,dp/2,dp,dp/2);
         search.setEnabled(false);
         view.addView(search,-1,-2);
-        CheckBox noRoot=new CheckBox(activity);
-        noRoot.setText("Thử không root (cần Trợ năng, không tự chuyển sang màn hình chính)");
-        noRoot.setEnabled(previous==null);
-        noRoot.setChecked(previous!=null && StandardDisplay.active());
-        view.addView(noRoot,-1,-2);
-        TextView empty=new TextView(activity);
+        TextView modeTitle=ui.label("Chế độ màn hình",14,true);
+        modeTitle.setPadding(0,dp,0,dp/3);view.addView(modeTitle);
+        android.widget.RadioGroup modes=new android.widget.RadioGroup(ui.context());
+        modes.setOrientation(android.widget.RadioGroup.VERTICAL);
+        android.widget.RadioButton root=new android.widget.RadioButton(ui.context());
+        root.setId(1001);root.setText("Root / LSPosed");root.setTextColor(ui.text);
+        android.widget.RadioButton noRoot=new android.widget.RadioButton(ui.context());
+        noRoot.setId(1002);noRoot.setText("API Android chuẩn · Thử nghiệm");noRoot.setTextColor(ui.text);
+        android.widget.RadioButton shizuku=new android.widget.RadioButton(ui.context());
+        shizuku.setId(1003);shizuku.setText("Shizuku · ADB không root");shizuku.setTextColor(ui.text);
+        for(android.widget.RadioButton rb:new android.widget.RadioButton[]{root,noRoot,shizuku}){
+            rb.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));modes.addView(rb);
+            rb.setEnabled(previous==null);
+        }
+        modes.check(previous!=null&&StandardDisplay.active()?1002:1001);
+        view.addView(modes,-1,-2);
+        TextView empty=ui.label("",14,false);
         empty.setPadding(dp,dp,dp,dp);
         empty.setText("Đang tải danh sách ứng dụng…");
         view.addView(empty,-1,-2);
-        ListView list=new ListView(activity);
+        ListView list=new ListView(ui.context());
         list.setEmptyView(empty);
-        view.addView(list,-1,Math.min(dp*24,activity.getResources().getDisplayMetrics().heightPixels/2));
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Mở trên màn hình ảo")
+        list.setDivider(new android.graphics.drawable.ColorDrawable(ui.line));list.setDividerHeight(1);
+        view.addView(list,-1,Math.min(dp*21,activity.getResources().getDisplayMetrics().heightPixels*38/100));
+        AlertDialog dialog=SideUi.builder(activity).setTitle("Mở trên màn hình ảo")
                 .setView(view).setNegativeButton("Hủy",null)
                 .setNeutralButton("Kiểm tra bằng Javis", previous!=null ? null : (d,w)->{
-                    standard=true; launch(new Item(new ComponentName(activity,StandardDisplayTestActivity.class),"Kiểm tra bằng Javis"),false);
+                    Item check=new Item(new ComponentName(activity,StandardDisplayTestActivity.class),"Kiểm tra bằng Javis");
+                    if(shizuku.isChecked()) { ShizukuDisplayPanel.show(activity,host,check.component,check.name); return; }
+                    standard=true; launch(check,false);
                 }).show();
+        ui.style(dialog);
         if (previous!=null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
         new Thread(()->{
             ArrayList<Item> all;
@@ -172,10 +190,11 @@ final class SideLauncher {
                     public Item getItem(int i){return matches.get(i);}
                     public long getItemId(int i){return i;}
                     public View getView(int i,View recycled,ViewGroup parent){
-                        View row=recycled==null ? activity.getLayoutInflater().inflate(
+                        View row=recycled==null ? android.view.LayoutInflater.from(ui.context()).inflate(
                                 android.R.layout.simple_list_item_2,parent,false):recycled;
                         TextView title=row.findViewById(android.R.id.text1);
                         TextView desc=row.findViewById(android.R.id.text2);
+                        title.setTextColor(ui.text);desc.setTextColor(ui.muted);
                         title.setSingleLine(true);
                         desc.setSingleLine(true);
                         title.setText(getItem(i).name);
@@ -185,7 +204,9 @@ final class SideLauncher {
                 };
                 empty.setText(all.isEmpty()?"Không tìm thấy ứng dụng trên máy.":"Không có kết quả.");
                 list.setAdapter(adapter);
-                list.setOnItemClickListener((p,v,i,id)->{ standard=noRoot.isChecked(); dialog.dismiss(); launch(matches.get(i)); });
+                list.setOnItemClickListener((p,v,i,id)->{ Item selected=matches.get(i);standard=noRoot.isChecked(); dialog.dismiss();
+                    if(shizuku.isChecked()){ ShizukuDisplayPanel.show(activity,host,selected.component,selected.name); return; }
+                    launch(selected); });
                 search.setEnabled(true);
                 search.addTextChangedListener(new TextWatcher(){
                     public void beforeTextChanged(CharSequence s,int a,int count,int after){}
@@ -216,7 +237,7 @@ final class SideLauncher {
         DisplayProbe probe=new DisplayProbe(host,app,requestRoot,standard);
         try {
             String message=standard?"Đang thử API Android không root…":requestRoot?"Đang chờ trình quản lý root…":"Đang mở màn hình ảo…";
-            progress=new AlertDialog.Builder(activity).setMessage(message).setCancelable(false)
+            progress=SideUi.builder(activity).setMessage(message).setCancelable(false)
                 .setNegativeButton("Hủy",(d,w)->{ aborted=true;probe.cancel(); }).show();
         } catch(RuntimeException unavailable) { finish();return; }
         if (previous!=null) { ready(item,previous);return; }
@@ -227,7 +248,7 @@ final class SideLauncher {
                 if (probe.token!=null) { ready(item,probe.token);return; }
                 finish();
                 if (!current(activity,chat)) return;
-                AlertDialog.Builder box=new AlertDialog.Builder(activity)
+                AlertDialog.Builder box=SideUi.builder(activity)
                     .setTitle("Chưa mở được màn hình ảo").setMessage(probe.report())
                     .setNegativeButton("Đóng",null)
                     .setPositiveButton("Thử lại",(d,w)->launch(item,false));

@@ -73,3 +73,7 @@
 -keep class io.github.mangi.eta.agent.context.DmpSqliteQueryMain {
     public static void main(java.lang.String[]);
 }
+
+# Android/Shizuku instantiates these by stable name.
+-keep class vn.javis.iii.ShizukuDisplayService { *; }
+-keep class vn.javis.iii.JavisShizukuProvider { *; }

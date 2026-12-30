@@ -12,7 +12,7 @@ public final class StandardDisplayTestActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         int id = getDisplay() == null ? 0 : getDisplay().getDisplayId();
-        if (!StandardDisplay.isId(id)) { finish(); return; }
+        if (!(StandardDisplay.isId(id)||ShizukuDisplayPanel.isTestDisplay(id))) { finish(); return; }
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(32,32,32,32);
@@ -20,7 +20,7 @@ public final class StandardDisplayTestActivity extends Activity {
         text.setText("Javis · Kiểm tra không root\nDisplay #"+id+"\nĐã chạm: 0");
         Button button = new Button(this);
         button.setText("Chạm thử");
-        button.setOnClickListener(v->{ if (StandardDisplay.isId(id)) text.setText("Javis · Display #"+id+"\nĐã chạm: "+(++count)); });
+        button.setOnClickListener(v->{ if (StandardDisplay.isId(id)||ShizukuDisplayPanel.isTestDisplay(id)) {text.setText("Javis · Display #"+id+"\nĐã chạm: "+(++count));ShizukuDisplayPanel.selfTestPressed(id);} });
         layout.addView(text); layout.addView(button);
         setContentView(layout);
     }

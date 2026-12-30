@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
         static SideTarget chosen;
         static void show(android.app.Activity a, SideTarget target){chosen=target;}
     }''')
+    fake('vn/javis/iii/SideUi','''class SideUi {SideUi(android.app.Activity a){} static android.app.AlertDialog.Builder builder(android.app.Activity a){return null;} void style(android.app.AlertDialog d){} }''')
     fake('vn/javis/iii/FrameGate','''class FrameGate {
         static void wakePending(){}
         static long activePreview(long n){return n;}

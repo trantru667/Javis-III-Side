@@ -20,6 +20,8 @@ public final class StandardDisplay {
     private static final ThreadLocal<Boolean> REQUEST = new ThreadLocal<>();
     private static volatile VirtualDisplay owned;
     private static volatile boolean armed;
+    private static volatile boolean shizukuGuard;
+    static void setShizukuGuard(boolean active){shizukuGuard=active;}
     private static volatile boolean exitAfterRelease;
     private static volatile String target;
     private static final Set<String> GUI = new HashSet<>(Arrays.asList(
@@ -81,7 +83,7 @@ public final class StandardDisplay {
     }
     static void clear() { target = null; owned = null; if(exitAfterRelease){armed=false; exitAfterRelease=false;} }
     static void requestExit() { exitAfterRelease=true; if(!active()) {armed=false; exitAfterRelease=false;} }
-    public static boolean guarded() { return armed; }
+    public static boolean guarded() { return armed || shizukuGuard; }
     static void exitExperiment() { if (!active()) armed=false; }
     static boolean allowLaunch(Context ctx, int id, Intent intent) {
         if (!isId(id) || intent.getComponent() == null) return false;
@@ -104,9 +106,10 @@ public final class StandardDisplay {
         return false;
     }
     // Manual gestures must go to the confirmed package/display. No privileged or main-screen fallback.
-    static boolean manualAllowed(int id, AccessibilityService service) { return !guarded() || verified(id, service); }
+    static boolean manualAllowed(int id, AccessibilityService service) { return !shizukuGuard && (!guarded() || verified(id, service)); }
     static String guard(int id, String name, AccessibilityService service) {
         if (!guarded() || !GUI.contains(name)) return null;
+        if(shizukuGuard)return "{\"ok\":false,\"code\":\"SHIZUKU_MANUAL_TEST_ONLY\"}";
         return "observe_screen".equals(name) && verified(id, service) ? null : BLOCK;
     }
 }

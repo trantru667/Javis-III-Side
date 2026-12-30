@@ -14,3 +14,12 @@ Chế độ gốc Root/LSPosed vẫn dùng đường code cũ. API Android thôn
 ### Build
 
 The D workflow uses the existing pinned Eta 4.0.3 repack and the same versioned dependencies. It runs package/signature/resource and legacy session checks plus the rootless adapter mock tests. No credential is included. CI signs with a temporary test key and provides an unsigned APK for a separately controlled signing key. No automated publishing/merge into main.
+
+## 4.2.10-D · Shizuku ADB experiment
+- Branch-only signed upgrade from D; main/Root/LSPosed and previous standard API experiments stay intact.
+- In the chat sidebar choose **Màn hình ảo → Shizuku · ADB không root → Kiểm tra bằng Javis → Kết nối & kiểm tra**. Start Shizuku (or a compatible Shizuku+ service) via user-authorised Wireless Debugging first. The provider uses the pinned official 13.1.5 API; Sui/root is disabled and UID 0 rejected.
+- Test panel is a manual live TextureView, independent of the pinned Agent stage; it requires actual shell permission and verified trusted / own-focus / no-steal flags. Android must approve the launch, and Accessibility must confirm that the selected package is visible on that exact positive display ID. Tap the benign counter first; third-party app trials only unlock after this succeeds within the same app process. No model calls. No keyboard/IME claim and no agent GUI actions while the test panel is active.
+- No system file, secure settings, AppOps, or root commands are issued by the Shizuku service. It accepts only its own app, uses no arbitrary command interface, releases on close/client death and at a 10-minute limit, and does not request always-unlocked or secure/mirroring flags. Permission denial is reported without falling back to display 0 or requesting su.
+- Side dialogs use one rounded palette and follow the live host bars for dark/light + system accent; this native approximation is not a full Compose rewrite. Android's exact runtime appearance and actual Shizuku+ compatibility on API 37 need handset testing.
+- Codes: `SHIZUKU_OFFLINE`, `SHIZUKU_NOT_ADB`, `SHIZUKU_DENIED`, `SERVICE_TIMEOUT`, `SHELL_NO_TRUSTED_PERMISSION`, `ANDROID_DENIED_DISPLAY`, `FOCUS_ISOLATION_UNVERIFIED`, `APP_LAUNCH_DENIED`, `TARGET_NOT_OBSERVED`. Report the literal code.
+- Dependency upstream: https://github.com/RikkaApps/Shizuku-API (MIT). The official API, provider, aidl and shared Maven AARs are hash-pinned in javis/pilot-build.sh; no manager APK or privileged shell files are bundled.
