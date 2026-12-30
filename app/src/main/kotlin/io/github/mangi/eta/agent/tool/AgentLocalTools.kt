@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.tool
 
 import android.content.Context
 import android.view.Display
+import vn.javis.iii.ShizukuAgentBridge
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.appfunctions.AppFunctionsTool
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
@@ -261,7 +262,10 @@ internal class AgentLocalTools(
             }
             deviceToolPermissionError(effectiveName)?.let { return@runCatching it }
             memoryToolPermissionError(effectiveName)?.let { return@runCatching it }
-            if (guiGeneration != null && !guiTools.matchesGeneration(guiGeneration)) {
+            if (guiGeneration != null && guiGeneration != ShizukuAgentBridge.observationGeneration(
+                    this, effectiveName, guiTools.observationGeneration,
+                )
+            ) {
                 guiTools.clearObservation()
                 if (AgentToolRequirements.requiresFreshObservation(effectiveName)) {
                     return@runCatching textResult(
@@ -289,11 +293,11 @@ internal class AgentLocalTools(
                     )
                 }
             }
-            run {
-                vn.javis.iii.ScreenLink.before(this, guiTools, activeDisplayId, effectiveName)?.let { reason ->
-                    guiTools.clearObservation()
-                    return@runCatching textResult(reason)
-                }
+            val routed = ShizukuAgentBridge.route(this, effectiveName, args, closed, guiGeneration)
+                ?: vn.javis.iii.ScreenLink.before(this, guiTools, activeDisplayId, effectiveName)
+            if (routed != null) {
+                guiTools.clearObservation()
+                return@runCatching textResult(routed)
             }
             when (effectiveName) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context))

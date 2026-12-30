@@ -50,8 +50,7 @@ internal class GuiInteractionTools(
         publishedObservation.set(PublishedObservation())
     }
 
-    fun matchesGeneration(generation: Long): Boolean =
-        publishedObservation.get().generation == generation
+    val observationGeneration: Long? get() = publishedObservation.get().generation
 
     fun observeScreen(args: JSONObject, generation: Long?): AgentModelClient.ToolResult {
         clearObservation()

@@ -32,7 +32,17 @@ public final class ShizukuAgentBridge {
         try{return task.get(3000,TimeUnit.MILLISECONDS);}
         catch(Exception e){task.cancel(false);throw e;}
     }
-    public static String route(Object tools,String tool,JSONObject args,AtomicBoolean cancelled){
+    public static Long observationGeneration(Object tools,String tool,Long nativeGeneration){
+        ShizukuDisplayPanel p=ShizukuDisplayPanel.session();
+        if(p==null||!("tap".equals(tool)||"tap_element".equals(tool)))return nativeGeneration;
+        return p.agentGeneration(tools);
+    }
+    public static String route(Object tools,String tool,JSONObject args,AtomicBoolean cancelled,Long generation){
+        if("release_gui".equals(tool)){
+            ShizukuDisplayPanel p=ShizukuDisplayPanel.session();
+            if(p!=null)p.releaseAgent(tools);
+            return null; // The original executor owns and releases the shared GUI lock.
+        }
         if(!ShizukuAgentPolicy.intercept(selected(FloatSession.app),ShizukuDisplayPanel.active(),tool))return null;
         final String who=chats.get(tools);
         if(!ShizukuAgentPolicy.validOwner(who,FloatSession.currentChat(),null))return error("SHIZUKU_CHAT_REQUIRED","Mở đúng chat Javis đang chạy trên màn chính. Phiên khác không được dùng display.");
@@ -40,24 +50,29 @@ public final class ShizukuAgentBridge {
         if(Looper.myLooper()==Looper.getMainLooper())return error("SHIZUKU_WORKER_REQUIRED","Không chặn luồng giao diện.");
         try{
             if("launch_app".equals(tool))return launch(who,args,cancelled);
-            if("release_gui".equals(tool)){
-                onMain(cancelled,()->{ShizukuDisplayPanel p=owned(who);if(p!=null)p.invalidateAgent();return null;});
-                return new JSONObject().put("ok",true).put("tool",tool).put("canvas","virtual").put("retained",true).toString();
+            if("get_current_context".equals(tool)){
+                JSONObject status=onMain(cancelled,()->{
+                    ShizukuDisplayPanel p=owned(who);return p==null?null:p.agentStatus(who);
+                });
+                return status==null?notReady():status.toString();
             }
-            if("get_current_context".equals(tool)||"observe_screen".equals(tool)){
-                JSONObject result=onMain(cancelled,()->{
+            if("observe_screen".equals(tool)||"tap".equals(tool)||"tap_element".equals(tool)){
+                ShizukuDisplayPanel.AgentRead read=onMain(cancelled,()->{
                     ShizukuDisplayPanel p=owned(who);
-                    return p==null?null:"observe_screen".equals(tool)?p.agentObserve(tools,who):p.agentStatus(who);
+                    return p==null?null:p.beginRead(tools,who,tool,args,generation,cancelled);
                 });
-                return result==null?error("SHIZUKU_NOT_READY","Mở màn ảo, xác nhận app đích và bật Cho Agent. Không đọc màn chính."):result.toString();
-            }
-            if("tap".equals(tool)||"tap_element".equals(tool)){
+                ShizukuAgentSnapshot.Snapshot fresh=read==null?null:read.scan();
+                if("observe_screen".equals(tool)){
+                    JSONObject result=read==null?null:onMain(cancelled,()->read.observe(fresh));
+                    return result==null?notReady():result.toString();
+                }
                 CompletableFuture<String> completion=new CompletableFuture<>();
-                Boolean queued=onMain(cancelled,()->{
-                    ShizukuDisplayPanel p=owned(who);return p!=null&&p.agentTap(tools,who,tool,args,cancelled,completion);
-                });
-                if(!queued)return error("SHIZUKU_TAP_REFUSED","Nút chưa được quan sát, đã thay đổi, hoặc app đích chưa được xác nhận. Dùng observe_screen.");
-                String result=completion.get(2500,TimeUnit.MILLISECONDS);
+                String result;
+                try{
+                    boolean queued=read!=null&&onMain(cancelled,()->read.tap(fresh,completion));
+                    if(!queued)return error("SHIZUKU_TAP_REFUSED","Nút chưa được quan sát, đã thay đổi, hoặc app đích chưa được xác nhận. Dùng observe_screen.");
+                    result=completion.get(2500,TimeUnit.MILLISECONDS);
+                }finally{completion.cancel(false);}
                 if(!"completed".equals(result))return error("SHIZUKU_TAP_NOT_CONFIRMED","Android không xác nhận thao tác. Quan sát lại; không lặp tự động.");
                 return new JSONObject().put("ok",true).put("tool",tool).put("canvas","virtual")
                     .put("backend","shizuku_adb").put("note","Chạm hoàn tất. Dùng observe_screen trước bước tiếp theo.").toString();
@@ -65,6 +80,9 @@ public final class ShizukuAgentBridge {
             return error("SHIZUKU_TOOL_UNSUPPORTED","Backend thử nghiệm chỉ hỗ trợ mở app, quan sát cây giao diện và chạm nút. Không chuyển sang màn chính.");
         }catch(InterruptedException interrupted){Thread.currentThread().interrupt();return error("SHIZUKU_CANCELLED","Tác vụ đã dừng.");}
         catch(Exception e){return error("SHIZUKU_UNAVAILABLE","Không xác nhận được thao tác. Không có fallback màn chính.");}
+    }
+    private static String notReady(){
+        return error("SHIZUKU_NOT_READY","Mở màn ảo, xác nhận app đích và bật Cho Agent. Không đọc màn chính.");
     }
     private static ShizukuDisplayPanel owned(String who){
         ShizukuDisplayPanel p=ShizukuDisplayPanel.session();
@@ -119,13 +137,14 @@ public final class ShizukuAgentBridge {
         long deadline=SystemClock.uptimeMillis()+25000;
         do{
             if(cancelled.get()||!who.equals(FloatSession.currentChat()))return error("SHIZUKU_CANCELLED","Đã dừng chờ kết nối.");
-            JSONObject ready=onMain(cancelled,()->{
-                ShizukuDisplayPanel p=owned(who);if(p==null||!requestedPackage.equals(p.agentPackage()))return null;
-                return p.agentStatus(who);
+            String result=onMain(cancelled,()->{
+                ShizukuDisplayPanel p=owned(who);
+                if(p==null||!requestedPackage.equals(p.agentPackage())||!p.agentPending())
+                    return error("SHIZUKU_LAUNCH_UNCONFIRMED","Phiên bị đóng hoặc Android chưa xác nhận ứng dụng. Kiểm tra trạng thái trong bảng Shizuku.");
+                JSONObject ready=p.agentStatus(who);
+                return ready==null?null:ready.put("tool","launch_app").put("canvas_reason","shizuku_backend_selected").toString();
             });
-            if(ready!=null)return ready.put("tool","launch_app").put("canvas_reason","shizuku_backend_selected").toString();
-            Boolean pending=onMain(cancelled,()->{ShizukuDisplayPanel p=owned(who);return p!=null&&p.agentPending();});
-            if(!pending)return error("SHIZUKU_LAUNCH_UNCONFIRMED","Phiên bị đóng hoặc Android chưa xác nhận ứng dụng. Kiểm tra trạng thái trong bảng Shizuku.");
+            if(result!=null)return result;
             Thread.sleep(300);
         }while(SystemClock.uptimeMillis()<deadline);
         return waitUser();

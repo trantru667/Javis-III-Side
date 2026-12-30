@@ -1,4 +1,4 @@
-# Javis III Side 4.2.9-D — Experimental branch
+# Javis III Side 4.2.15-D — Experimental branch
 
 Base: the published 4.2.8 Side source. This branch does not rewrite `main`, and its CI never creates main release tags. Increment the patch number with the `-D` suffix for subsequent D trials. App ID `vn.javis.iii.side.d` allows a separate installation; use a consistent D signing key for updates. CI's temporary test key is **not** an update key.
 
@@ -48,3 +48,11 @@ The D workflow uses the existing pinned Eta 4.0.3 repack and the same versioned 
 - First run after process restart: test the internal counter in Shizuku mode, tap successfully, close the test. In the same chat, ask Agent to open an installed app by name/package. If no session exists and Javis is foreground, a local app-specific panel appears; **Kết nối cho Agent** grants session-local read/tap consent, then creates the same bounded positive-display Shizuku session. The user handles any native HyperOS permission question directly. Alternatively open the app manually from the sidebar and check **Cho Agent đọc nội dung và chạm trong ứng dụng này**. Reuse only the exact app/session/chat, without launching another app or granting any system permissions. If the user does not confirm in 25s, the tool returns confirmation required; after confirmation, send a follow-up task in the same chat.
 - The post-authorization GUI adapter routes launch_app, get_current_context, observe_screen (bounded target-window accessibility nodes, not screenshot), tap/tap_element (fresh observed clickable node, unchanged bounds/label, exact positive display, checked occlusion and completion). Password/editable values are excluded. A manual touch, release_gui, consent revocation or session loss invalidates the previous observation. Each tap requires a new observation. No main-screen fallback, permission clicks from Agent, keyboard, clipboard, swipe, app handoff or automatic system changes; unsupported visual operations return an explicit error. Original non-GUI tools unchanged. Positive display and target window must be verified even when the preview is hidden.
 - Session stays alive with the existing hold notification and ten-minute lease; close/minimize controls retained. Backend selection and per-app orientation settings are preserved. Actual Agent launch and touch must be tested on Android 17/HyperOS 4; build checks do not establish device behavior.
+
+## 4.2.15-D · Kiểm tra Agent trên màn hình Shizuku
+
+1. Sau khi kết nối như bản 4.2.14-D, dùng một ứng dụng thử có nút bấm đơn giản. Trong cùng chat, yêu cầu Agent quan sát và chạm một nút. Kết quả `observe_screen` có `ui_nodes` và `observation_id`. Lệnh `tap_element` dùng đúng cặp ID và chỉ số nút. Lệnh `tap` nhận tọa độ `screen` hoặc `normalized` từ 0 đến 999.
+2. Chạm tay, đổi lượt điều khiển hoặc gọi `release_gui`. Thử dùng lại kết quả quan sát cũ. Agent phải từ chối và yêu cầu quan sát lại. Sau `release_gui`, tác vụ khác có thể nhận quyền điều khiển, còn màn ảo vẫn thuộc chat ban đầu.
+3. Thử cả dọc và ngang, ẩn bảng, mở lại và đóng phiên khi Agent đang đọc. Kiểm tra hình ảnh và độ trễ trên máy. Bản này duyệt cây Trợ năng trên luồng Agent, dùng lại bitmap trung gian và bỏ bước chép từng hàng khi dữ liệu ảnh liền nhau.
+
+APK từ CI dùng khóa tạm. Chỉ cài cập nhật lên bản D cũ khi chữ ký trùng khớp.

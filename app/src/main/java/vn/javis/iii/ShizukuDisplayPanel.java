@@ -18,6 +18,10 @@ import android.accessibilityservice.GestureDescription;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONException;
+import org.json.JSONObject;
 import rikka.shizuku.Shizuku;
 
 /** An explicitly started, bounded Shizuku session with a detachable manual preview. */
@@ -35,10 +39,11 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     private final String name;
     private String chat;
     private final boolean agentRequested;
-    private boolean agentConsent,agentBusy;
+    private boolean agentConsent,manualTouch;
+    private CompletableFuture<String> pendingTap;
     private CheckBox agentSwitch;
-    private ShizukuAgentSnapshot.Snapshot agentSnapshot;
-    private Object snapshotOwner;
+    private volatile ShizukuAgentSnapshot.Snapshot agentSnapshot;
+    private volatile AgentRead reading;
     private long snapshotAt;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Shizuku.UserServiceArgs args;
@@ -132,7 +137,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         try{orientation=app.getPackageManager().getActivityInfo(c,0).screenOrientation;}catch(PackageManager.NameNotFoundException ignored){}
         profile=SideDisplayProfile.choose(profilePrefs.getString(c.flattenToString(),null),orientation);
         args=new Shizuku.UserServiceArgs(new ComponentName(a,ShizukuDisplayService.class))
-            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123015);
+            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123016);
     }
     private boolean current(Attempt a){return !closed&&!stopping&&attempt==a;}
     private void open(Activity a){
@@ -180,13 +185,15 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             final int slop=ViewConfiguration.get(a).getScaledTouchSlop();
             @Override public boolean onTouch(View v,MotionEvent event){
                 int action=event.getActionMasked();
-                if(action==MotionEvent.ACTION_DOWN){invalidateAgent();downX=event.getX();downY=event.getY();armed=event.getPointerCount()==1;}
+                if(action==MotionEvent.ACTION_DOWN){manualTouch=true;invalidateAgent();downX=event.getX();downY=event.getY();armed=event.getPointerCount()==1;}
                 else if(action==MotionEvent.ACTION_MOVE){
                     if(event.getPointerCount()!=1||Math.abs(event.getX()-downX)>slop||Math.abs(event.getY()-downY)>slop)armed=false;
                 }else if(action==MotionEvent.ACTION_UP){
+                    manualTouch=false;
                     if(armed&&event.getPointerCount()==1&&Math.abs(event.getX()-downX)<=slop&&Math.abs(event.getY()-downY)<=slop)tap(event.getX(),event.getY());
                     armed=false;
-                }else if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN)armed=false;
+                }else if(action==MotionEvent.ACTION_CANCEL){armed=false;manualTouch=false;}
+                else if(action==MotionEvent.ACTION_POINTER_DOWN)armed=false;
                 return true;
             }
         });
@@ -228,7 +235,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         if(old!=null){old.setOnDismissListener(null);try{old.dismiss();}catch(RuntimeException ignored){}}
     }
     private void setVisible(boolean value){
-        visible=value;verified=false;if(!value)promptPermit=null;
+        visible=value;verified=false;if(!value){promptPermit=null;manualTouch=false;}
         if(frames!=null)frames.visible(value);
         if(value&&preview!=null&&lastFrame!=null)preview.setImageBitmap(lastFrame);
         if(value&&attempt!=null&&id>0)updateEvidence();
@@ -249,7 +256,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             connect.setText(attempt==null?(agentRequested?"Kết nối cho Agent":"Kết nối & kiểm tra"):"Phiên đang chạy");
         }
     }
-    private void setReport(String msg){report=msg;refreshUi();}
+    private void setReport(String msg){if(attempt==null||!msg.equals(report)){report=msg;refreshUi();}}
     private void start(){
         if(closed||!visible||attempt!=null||waiting||stopping||owner==null||chat==null||!chat.equals(FloatSession.currentChat()))return;
         fault=null;inputFault=null;promptPermit=null;clearObservation();
@@ -349,8 +356,8 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         AccessibilityService svc=host.inputService();
         lastMain=HyperOsLaunchPrompt.observe(app,svc,Display.DEFAULT_DISPLAY,name);
         lastSecondary=HyperOsLaunchPrompt.observe(app,svc,id,name);
-        if(lastMain.matched())seenMain=lastMain;
-        if(lastSecondary.matched())seenSecondary=lastSecondary;
+        if(seenMain==null&&lastMain.matched())seenMain=lastMain;
+        if(seenSecondary==null&&lastSecondary.matched())seenSecondary=lastSecondary;
     }
     private String locationEvidence(){
         if(lastMain==null||lastSecondary==null)return "";
@@ -383,10 +390,10 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         }catch(RuntimeException e){return false;}
     }
     private HyperOsLaunchPrompt prompt(){
-        if(!valid()||!visible||!geometryMatches())return null;
+        if(!visible||!geometryMatches())return null;
         return HyperOsLaunchPrompt.find(app,host.inputService(),id,profile,name);
     }
-    private boolean targetAt(AccessibilityService svc,float x,float y){
+    private boolean targetAt(AccessibilityService svc,float x,float y,int window){
         try{
             List<AccessibilityWindowInfo> ws=svc.getWindowsOnAllDisplays().get(id);if(ws==null)return false;
             AccessibilityWindowInfo top=null;
@@ -395,7 +402,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
                 Rect r=new Rect();w.getBoundsInScreen(r);
                 if(r.contains((int)x,(int)y)&&(top==null||w.getLayer()>top.getLayer()))top=w;
             }
-            if(top==null||top.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)return false;
+            if(top==null||top.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||(window>=0&&top.getId()!=window))return false;
             AccessibilityNodeInfo root=top.getRoot();
             return root!=null&&root.isVisibleToUser()&&component.getPackageName().contentEquals(root.getPackageName());
         }catch(RuntimeException e){return false;}
@@ -432,14 +439,14 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     private void updateEvidence(){
         if(!valid()){verified=false;return;}
         observeLaunch();
-        HyperOsLaunchPrompt p=prompt();
+        if(!visible)return;
         boolean primaryPrompt=lastMain!=null&&lastMain.matched()&&SystemClock.uptimeMillis()<observeUntil;
         boolean mapped=geometryMatches();
+        HyperOsLaunchPrompt p=mapped&&!primaryPrompt?HyperOsLaunchPrompt.find(app,host.inputService(),id,profile,name):null;
         verified=visible&&mapped&&!primaryPrompt&&p==null&&targetVisible();
         if(p==null||promptPermit!=null&&!promptPermit.matches(p.display,p.window,p.packageName,SystemClock.uptimeMillis()))promptPermit=null;
         if(permissionButton!=null)permissionButton.setText(primaryPrompt?"Xem popup màn chính":p==null||(inputFault!=null&&inputFault.startsWith("HYPEROS_INPUT_DENIED"))?"Quyền HyperOS":promptPermit==null?"Xử lý popup quyền":"Đã mở 1 lần chạm");
-        if(!visible)setReport("Display #"+id+" · Đang giữ phiên · Tạm dừng cảm ứng.");
-        else if(primaryPrompt)setReport("Display #"+id+" · Popup quyền trên màn chính. Ẩn bảng và tự chọn, không cần về Home.");
+        if(primaryPrompt)setReport("Display #"+id+" · Popup quyền trên màn chính. Ẩn bảng và tự chọn, không cần về Home.");
         else if(!mapped)setReport("Display #"+id+" · Kích thước/hướng thực tế khác preset · Đóng phiên, chọn lại dọc/ngang.");
         else if(p!=null)setReport("Display #"+id+" · HyperOS chờ bạn cấp quyền. "+(promptPermit==null?"Bấm Xử lý popup quyền.":"Chạm trực tiếp một nút trong 20 giây."));
         else if(verified)setReport("Display #"+id+" · "+profile.width+"×"+profile.height+" · Đã xác nhận · Chạm thử (Agent nếu đã cho phép; chưa có bàn phím).");
@@ -452,11 +459,11 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         try{if(!Shizuku.pingBinder()||Shizuku.getUid()!=2000||Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED){
             fail("SHIZUKU_PERMISSION_LOST · Phiên đã dừng.");return;
         }}catch(RuntimeException e){fail("SHIZUKU_DISCONNECTED · Phiên đã dừng.");return;}
-        updateEvidence();
+        if(visible||SystemClock.uptimeMillis()<observeUntil)updateEvidence();
         main.postDelayed(()->watch(a),SystemClock.uptimeMillis()<observeUntil?350:750);
     }
     private void tap(float x,float y){
-        if(!visible||preview==null||agentBusy||!geometryMatches())return;
+        if(!visible||preview==null||pendingTap!=null||!geometryMatches())return;
         invalidateAgent();
         if(lastMain!=null&&lastMain.matched()&&SystemClock.uptimeMillis()<observeUntil)return;
         float[] point=profile.map(x,y,preview.getWidth(),preview.getHeight());
@@ -473,7 +480,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
                 promptPermit=null;
             }else{
                 promptPermit=null;
-                if(!verified||!targetVisible()||!targetAt(svc,point[0],point[1])){
+                if(!verified||!targetVisible()||!targetAt(svc,point[0],point[1],-1)){
                     inputFault="INPUT_NOT_CONFIRMED · Chưa xác nhận cửa sổ tại điểm chạm.";refreshUi();return;
                 }
             }
@@ -491,68 +498,115 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     }
     String agentChat(){return chat;}
     String agentPackage(){return component.getPackageName();}
-    String agentName(){return name;}
     boolean agentPending(){return !closed&&fault==null&&(attempt!=null||waiting||dialog!=null);}
-    String agentFault(){return fault;}
-    void invalidateAgent(){agentSnapshot=null;snapshotOwner=null;}
+    private void invalidateAgent(){agentSnapshot=null;reading=null;}
+    Long agentGeneration(Object tools){
+        ShizukuAgentSnapshot.Snapshot s=agentSnapshot;
+        return s==null?null:s.generationFor(tools);
+    }
+    void releaseAgent(Object tools){
+        main.post(()->{
+            if((agentSnapshot!=null&&agentSnapshot.owns(tools))||(reading!=null&&reading.tools==tools))invalidateAgent();
+        });
+    }
     private boolean agentReady(String who){
-        if(who==null||!who.equals(chat)||!who.equals(FloatSession.currentChat())||!agentConsent||closed||agentBusy||!holdReady||!rendered||
+        if(who==null||!who.equals(chat)||!who.equals(FloatSession.currentChat())||!agentConsent||closed||manualTouch||pendingTap!=null||!holdReady||!rendered||
+                (lastMain!=null&&lastMain.matched()&&SystemClock.uptimeMillis()<observeUntil)||
                 !host.enabled()||host.token()!=null||!geometryMatches()||!targetVisible())return false;
         try{return Shizuku.pingBinder()&&Shizuku.getUid()==2000&&Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED;}
         catch(RuntimeException denied){return false;}
     }
-    org.json.JSONObject agentStatus(String who){
+    JSONObject agentStatus(String who){
         if(!agentReady(who))return null;
-        try{return new org.json.JSONObject().put("ok",true).put("canvas","virtual").put("backend","shizuku_adb")
-            .put("display_id",id).put("launch_status","confirmed").put("app_name",name).put("package_name",agentPackage())
+        try{return new JSONObject().put("ok",true).put("canvas","virtual").put("backend","shizuku_adb")
+            .put("display_id",id).put("launch_status","window_observed").put("app_name",name).put("package_name",agentPackage())
             .put("width",profile.width).put("height",profile.height);}
-        catch(org.json.JSONException e){return null;}
+        catch(JSONException e){return null;}
     }
-    org.json.JSONObject agentObserve(Object tools,String who){
-        if(!agentReady(who))return null;
-        invalidateAgent();
-        ShizukuAgentSnapshot.Snapshot observed=ShizukuAgentSnapshot.read(host.inputService(),id,agentPackage(),profile.width,profile.height);
-        if(observed==null)return null;
-        try{
-            org.json.JSONObject info=agentStatus(who);
-            if(info==null)return null;
-            info.put("tool","observe_screen").put("coordinate_space","pixel").put("nodes",observed.json())
-                .put("note","Chỉ có cây nút Trợ năng của app đích, không có screenshot. Dùng tap_element với index hoặc tap tọa độ pixel trên nút đã quan sát.");
-            agentSnapshot=observed;snapshotOwner=tools;snapshotAt=SystemClock.uptimeMillis();
-            return info;
-        }catch(org.json.JSONException e){return null;}
+    AgentRead beginRead(Object tools,String who,String tool,JSONObject args,Long generation,AtomicBoolean cancelled){
+        ShizukuAgentSnapshot.Node selected=null;
+        if(!"observe_screen".equals(tool)){
+            ShizukuAgentSnapshot.Snapshot previous=agentSnapshot;
+            if(previous==null||!previous.owns(tools))return null;
+            invalidateAgent();
+            if(!java.util.Objects.equals(previous.generationFor(tools),generation)||SystemClock.uptimeMillis()-snapshotAt>20000)return null;
+            selected=previous.select(tool,args,profile.width,profile.height);
+            if(selected==null)return null;
+        }else invalidateAgent();
+        if(cancelled.get()||!agentReady(who))return null;
+        AgentRead request=new AgentRead(tools,who,generation,cancelled,selected);
+        reading=request;
+        main.postAtTime(()->{if(reading==request)reading=null;},request.deadline);
+        return request;
     }
-    boolean agentTap(Object tools,String who,String tool,org.json.JSONObject args,java.util.concurrent.atomic.AtomicBoolean cancelled,
-                     java.util.concurrent.CompletableFuture<String> outcome){
-        if(cancelled.get()||!agentReady(who)||agentSnapshot==null||snapshotOwner!=tools||SystemClock.uptimeMillis()-snapshotAt>20000)return false;
-        final ShizukuAgentSnapshot.Snapshot previous=agentSnapshot;
-        final ShizukuAgentSnapshot.Node selected=previous.select(tool,args,profile.width,profile.height);
-        if(selected==null)return false;
+
+    // Scan on the existing Agent worker. Only the matching request can publish or dispatch on main.
+    final class AgentRead {
+        final Object tools;
+        final String who;
+        final Long generation;
+        final AtomicBoolean cancelled;
+        final ShizukuAgentSnapshot.Node selected;
         final AccessibilityService svc=host.inputService();
-        final ShizukuAgentSnapshot.Snapshot fresh=ShizukuAgentSnapshot.read(svc,id,agentPackage(),profile.width,profile.height);
-        if(fresh==null||!fresh.same(selected)||!targetAt(svc,selected.x(),selected.y())){invalidateAgent();return false;}
-        if(cancelled.get())return false;
-        final int clicked=id;final Attempt a=attempt;
-        invalidateAgent();agentBusy=true;
-        try{
+        final Attempt source=attempt;
+        final int display=id;
+        final long deadline=SystemClock.uptimeMillis()+3000;
+        AgentRead(Object tools,String who,Long generation,AtomicBoolean cancelled,ShizukuAgentSnapshot.Node selected){
+            this.tools=tools;this.who=who;this.generation=generation;this.cancelled=cancelled;this.selected=selected;
+        }
+        private boolean valid(){
+            return reading==this&&!cancelled.get()&&!Thread.currentThread().isInterrupted()&&
+                SystemClock.uptimeMillis()<deadline&&who.equals(FloatSession.currentChat());
+        }
+        ShizukuAgentSnapshot.Snapshot scan(){
+            return ShizukuAgentSnapshot.read(svc,display,agentPackage(),source.geometry.width,source.geometry.height,this::valid);
+        }
+        private boolean finish(){
+            if(!valid())return false;
+            reading=null;
+            return current(source)&&display==id&&svc==host.inputService();
+        }
+        JSONObject observe(ShizukuAgentSnapshot.Snapshot observed) throws JSONException {
+            if(!finish()||observed==null)return null;
+            JSONObject info=agentStatus(who);
+            if(info==null||cancelled.get()||SystemClock.uptimeMillis()>=deadline)return null;
+            observed.publish(info,tools,generation);
+            snapshotAt=SystemClock.uptimeMillis();agentSnapshot=observed;
+            return info;
+        }
+        boolean tap(ShizukuAgentSnapshot.Snapshot fresh,CompletableFuture<String> outcome){
+            if(!finish()||fresh==null||!fresh.same(selected)||!agentReady(who)||!targetAt(svc,selected.x(),selected.y(),selected.window))return false;
+            if(cancelled.get()||outcome.isDone()||SystemClock.uptimeMillis()>=deadline||SystemClock.uptimeMillis()-snapshotAt>20000)return false;
+            final int clicked=id;
             Path path=new Path();path.moveTo(selected.x(),selected.y());
             GestureDescription gesture=new GestureDescription.Builder().setDisplayId(clicked)
                 .addStroke(new GestureDescription.StrokeDescription(path,0,60)).build();
-            boolean sent=svc.dispatchGesture(gesture,new AccessibilityService.GestureResultCallback(){
-                @Override public void onCompleted(GestureDescription g){if(current(a)&&id==clicked)agentBusy=false;outcome.complete(current(a)&&id==clicked&&!cancelled.get()?"completed":"cancelled");}
-                @Override public void onCancelled(GestureDescription g){if(current(a)&&id==clicked)agentBusy=false;outcome.complete("cancelled");}
-            },main);
-            if(!sent){agentBusy=false;outcome.complete("denied");}
-            main.postDelayed(()->{if(!outcome.isDone()){if(current(a)&&id==clicked)agentBusy=false;outcome.complete("timeout");}},2000);
-            return true;
-        }catch(RuntimeException e){agentBusy=false;outcome.complete("denied");return false;}
+            pendingTap=outcome;
+            try{
+                boolean sent=svc.dispatchGesture(gesture,new AccessibilityService.GestureResultCallback(){
+                    @Override public void onCompleted(GestureDescription g){
+                        finishTap(outcome,current(source)&&id==clicked&&!cancelled.get()?"completed":"cancelled");
+                    }
+                    @Override public void onCancelled(GestureDescription g){finishTap(outcome,"cancelled");}
+                },main);
+                if(!sent)finishTap(outcome,"denied");
+                else main.postDelayed(()->finishTap(outcome,"timeout"),2000);
+                return true;
+            }catch(RuntimeException e){finishTap(outcome,"denied");return false;}
+        }
+    }
+    private void finishTap(CompletableFuture<String> outcome,String result){
+        if(pendingTap!=outcome)return;
+        pendingTap=null;outcome.complete(result);
     }
     private void fail(String msg){
         if(closed||stopping)return;
         if(fault==null)fault=msg;setReport(fault);stop();
     }
     private void stop(){
-        verified=false;agentConsent=false;agentBusy=false;invalidateAgent();observeUntil=0;launchOwner=null;testId=-1;id=-1;waiting=false;inputFault=null;promptPermit=null;
+        if(pendingTap!=null)finishTap(pendingTap,"cancelled");
+        if(agentSwitch!=null)agentSwitch.setChecked(false);
+        verified=false;agentConsent=false;invalidateAgent();observeUntil=0;launchOwner=null;testId=-1;id=-1;waiting=false;inputFault=null;promptPermit=null;
         Attempt a=attempt;attempt=null; // Fence callbacks from intentional teardown or previous connection.
         long oldHold=holdToken;holdToken=0;holdReady=false;
         if(oldHold!=0)ShizukuHoldService.stop(app);

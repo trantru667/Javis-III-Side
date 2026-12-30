@@ -16,20 +16,21 @@ final class ShizukuFrames implements AutoCloseable {
     interface Sink { void frame(Bitmap bitmap); void failed(); }
     final int width,height;
     private final HandlerThread worker=new HandlerThread("javis-side-frame");
-    private final Handler main;
+    private final Handler main,background;
     private final ImageReader reader;
     private final Sink sink;
     private final AtomicBoolean pending=new AtomicBoolean(), closed=new AtomicBoolean();
-    private final ByteBuffer packed;
+    private ByteBuffer packed;
+    private Bitmap full;
     private long last;
     private int readErrors;
     private volatile boolean visible=true;
     ShizukuFrames(int w,int h,Handler main,Sink sink){
         width=w;height=h;this.main=main;this.sink=sink;
-        packed=ByteBuffer.allocateDirect(w*h*4);
         reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,3);
         worker.start();
-        reader.setOnImageAvailableListener(this::available,new Handler(worker.getLooper()));
+        background=new Handler(worker.getLooper());
+        reader.setOnImageAvailableListener(this::available,background);
     }
     Surface surface(){return reader.getSurface();}
     void visible(boolean v){visible=v;}
@@ -41,25 +42,32 @@ final class ShizukuFrames implements AutoCloseable {
             long now=SystemClock.uptimeMillis();
             if(now-last<(visible?100:1000)||!pending.compareAndSet(false,true))return;
             last=now;
-            Bitmap scaled=null;Bitmap full=null;
+            Bitmap scaled=null;
             try {
                 Image.Plane plane=image.getPlanes()[0];ByteBuffer bytes=plane.getBuffer();
                 if(plane.getPixelStride()!=4)throw new IllegalStateException("RGBA stride");
-                int stride=plane.getRowStride();packed.clear();
-                ByteBuffer row=bytes.duplicate();
-                for(int y=0;y<height;y++){
-                    int start=y*stride,end=start+width*4;
-                    if(end>bytes.limit())throw new IllegalStateException("short plane");
-                    row.clear();row.limit(end);row.position(start);packed.put(row);
+                int stride=plane.getRowStride(),rowSize=width*4;
+                if(stride<rowSize||(long)(height-1)*stride+rowSize>bytes.remaining())throw new IllegalStateException("short plane");
+                if(stride!=rowSize){
+                    if(packed==null)packed=ByteBuffer.allocateDirect(rowSize*height);
+                    packed.clear();
+                    int start=bytes.position();
+                    for(int y=0;y<height;y++,start+=stride){
+                        bytes.limit(start+rowSize).position(start);
+                        packed.put(bytes);
+                    }
+                    packed.flip();bytes=packed;
                 }
-                packed.flip();full=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
-                full.copyPixelsFromBuffer(packed);
+                // Only the scaled copy leaves the worker. Android may still draw previous copies.
+                if(full==null)full=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+                full.copyPixelsFromBuffer(bytes);
                 scaled=Bitmap.createScaledBitmap(full,width*3/4,height*3/4,true);
-                if(scaled!=full){full.recycle();full=null;}
                 Bitmap out=scaled;readErrors=0;
-                main.post(()->{try{if(!closed.get())sink.frame(out);else out.recycle();}finally{pending.set(false);}});
+                if(!main.post(()->{try{if(!closed.get())sink.frame(out);else out.recycle();}finally{pending.set(false);}})){
+                    out.recycle();pending.set(false);
+                }
             }catch(RuntimeException failed){
-                if(scaled!=null&&scaled!=full)scaled.recycle();if(full!=null)full.recycle();
+                if(scaled!=null)scaled.recycle();
                 pending.set(false);if(++readErrors>=3)main.post(()->{if(!closed.get())sink.failed();});
             }
         }catch(RuntimeException unavailable){if(!closed.get()&&++readErrors>=3)main.post(()->{if(!closed.get())sink.failed();});}
@@ -67,7 +75,11 @@ final class ShizukuFrames implements AutoCloseable {
     public void close(){
         if(!closed.compareAndSet(false,true))return;
         try{reader.setOnImageAvailableListener(null,null);}catch(RuntimeException ignored){}
-        try{reader.close();}catch(RuntimeException ignored){}
-        worker.quitSafely();
+        background.post(()->{
+            try{reader.close();}catch(RuntimeException ignored){}
+            if(full!=null)full.recycle();
+            full=null;packed=null;
+            worker.quitSafely();
+        });
     }
 }
