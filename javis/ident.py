@@ -2,7 +2,7 @@ from pathlib import Path as P
 import shutil,re,subprocess as sp
 root=P('decoded')
 orig='io.github.mangi.eta'
-app='vn.javis.iii.side'
+app='vn.javis.iii.side.d'
 def edit(path,transform):
  s=path.read_text()
  t=transform(s)

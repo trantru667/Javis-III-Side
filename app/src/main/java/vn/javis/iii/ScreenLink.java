@@ -78,6 +78,8 @@ public final class ScreenLink {
 
     /** No network work or synthesized tool call. Wait only on a handoff, never during normal actions. */
     public static String before(Object tools,Object gui,int id,String name) {
+        String refusal=StandardDisplay.guard(id,name,FloatSession.touchHost()==null?null:FloatSession.touchHost().inputService());
+        if(refusal!=null) return refusal;
         if(id<=0) return null;
         boolean observe="observe_screen".equals(name);
         if(!observe && !INPUT.contains(name)) return null;

@@ -12,6 +12,13 @@ with tempfile.TemporaryDirectory() as tmp:
         f=root/(path+'.java')
         f.parent.mkdir(parents=True,exist_ok=True)
         f.write_text('package '+path.rsplit('/',1)[0].replace('/','.')+';\n'+code)
+    fake('vn/javis/iii/StandardDisplay','''class StandardDisplay {
+        static void beginRequest(){} static void endRequest(){} static void clear(){}
+        static boolean active(){return false;} static boolean guarded(){return false;}
+        static boolean verified(int id,android.accessibilityservice.AccessibilityService s){return false;}
+        static boolean manualAllowed(int id,android.accessibilityservice.AccessibilityService s){return true;}
+        static String guard(int id,String name,android.accessibilityservice.AccessibilityService s){return null;}
+    }''')
     fake('android/os/Looper','public class Looper {public static Looper getMainLooper(){return null;}}')
     fake('android/os/Handler','''public class Handler {
         public Handler(Looper looper){}

@@ -16,6 +16,7 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -38,6 +39,7 @@ final class SideLauncher {
     private AlertDialog progress;
     private boolean started;
     private boolean aborted;
+    private boolean standard;
     private SideLauncher(Activity a, SideTarget chosen, Host h, Object prior) {
         activity=a; chat=chosen; host=h; previous=prior;
     }
@@ -87,6 +89,7 @@ final class SideLauncher {
     }
     private void closePrevious() {
         if (!current(activity,chat) || host.running() || !closeIdle(previous)) toast("Phiên đã thay đổi hoặc đang bận.");
+        else if (StandardDisplay.guarded()) StandardDisplay.requestExit();
     }
     private static void settings(Activity a,Intent intent) {
         try { a.startActivity(intent); } catch(RuntimeException e) { toast("Mở Cài đặt Android để cấp quyền cho Javis III."); }
@@ -100,6 +103,7 @@ final class SideLauncher {
     private static final class Item {
         final String name,search;
         final ComponentName component;
+        Item(ComponentName component, String label) { this.component=component; name=label; search=key(label); }
         Item(ActivityInfo info, String label) {
             component=new ComponentName(info.packageName,info.name);
             name=label.replace('\n',' ').replace('\r',' ').trim();
@@ -136,6 +140,11 @@ final class SideLauncher {
         search.setSingleLine(true);
         search.setEnabled(false);
         view.addView(search,-1,-2);
+        CheckBox noRoot=new CheckBox(activity);
+        noRoot.setText("Thử không root (cần Trợ năng, không tự chuyển sang màn hình chính)");
+        noRoot.setEnabled(previous==null);
+        noRoot.setChecked(previous!=null && StandardDisplay.active());
+        view.addView(noRoot,-1,-2);
         TextView empty=new TextView(activity);
         empty.setPadding(dp,dp,dp,dp);
         empty.setText("Đang tải danh sách ứng dụng…");
@@ -144,7 +153,11 @@ final class SideLauncher {
         list.setEmptyView(empty);
         view.addView(list,-1,Math.min(dp*24,activity.getResources().getDisplayMetrics().heightPixels/2));
         AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Mở trên màn hình ảo")
-                .setView(view).setNegativeButton("Hủy",null).show();
+                .setView(view).setNegativeButton("Hủy",null)
+                .setNeutralButton("Kiểm tra bằng Javis", previous!=null ? null : (d,w)->{
+                    standard=true; launch(new Item(new ComponentName(activity,StandardDisplayTestActivity.class),"Kiểm tra bằng Javis"),false);
+                }).show();
+        if (previous!=null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
         new Thread(()->{
             ArrayList<Item> all;
             try { all=entries(); }
@@ -172,7 +185,7 @@ final class SideLauncher {
                 };
                 empty.setText(all.isEmpty()?"Không tìm thấy ứng dụng trên máy.":"Không có kết quả.");
                 list.setAdapter(adapter);
-                list.setOnItemClickListener((p,v,i,id)->{ dialog.dismiss(); launch(matches.get(i)); });
+                list.setOnItemClickListener((p,v,i,id)->{ standard=noRoot.isChecked(); dialog.dismiss(); launch(matches.get(i)); });
                 search.setEnabled(true);
                 search.addTextChangedListener(new TextWatcher(){
                     public void beforeTextChanged(CharSequence s,int a,int count,int after){}
@@ -194,11 +207,15 @@ final class SideLauncher {
         if (started || !current(activity,chat) || host.running() || !reserve(chat,previous)) {
             toast("Phiên đã thay đổi. Hãy mở lại từ thanh bên.");return;
         }
+        if (requestRoot) standard=false;
+        if (previous!=null) standard=StandardDisplay.active();
+        if (!standard && previous==null) StandardDisplay.exitExperiment();
+        if (standard && host.inputService()==null) { completeOpening(); toast("Bật Trợ năng cho Javis trước khi thử không root."); return; }
         started=true;
         aborted=false;
-        DisplayProbe probe=new DisplayProbe(host,app,requestRoot);
+        DisplayProbe probe=new DisplayProbe(host,app,requestRoot,standard);
         try {
-            String message=requestRoot?"Đang chờ trình quản lý root…":"Đang mở màn hình ảo…";
+            String message=standard?"Đang thử API Android không root…":requestRoot?"Đang chờ trình quản lý root…":"Đang mở màn hình ảo…";
             progress=new AlertDialog.Builder(activity).setMessage(message).setCancelable(false)
                 .setNegativeButton("Hủy",(d,w)->{ aborted=true;probe.cancel(); }).show();
         } catch(RuntimeException unavailable) { finish();return; }
@@ -214,7 +231,8 @@ final class SideLauncher {
                     .setTitle("Chưa mở được màn hình ảo").setMessage(probe.report())
                     .setNegativeButton("Đóng",null)
                     .setPositiveButton("Thử lại",(d,w)->launch(item,false));
-                if (probe.canAsk()) box.setNeutralButton("Yêu cầu root",(d,w)->launch(item,true));
+                if (standard) box.setNeutralButton("Thử đường gốc",(d,w)->{standard=false;launch(item,false);});
+                else if (probe.canAsk()) box.setNeutralButton("Yêu cầu root",(d,w)->launch(item,true));
                 box.show();
             });
         },"side-display").start();
@@ -274,14 +292,29 @@ final class SideLauncher {
                 if (id<=0 || dm==null || dm.getDisplay(id)==null) throw new IllegalStateException();
                 Intent intent=Intent.makeMainActivity(item.component).addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                if (standard) {
+                    intent=Intent.makeMainActivity(item.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+                    if (!StandardDisplay.allowLaunch(activity,id,intent)) { fail(token,"APP_LAUNCH_DENIED: Đã tạo màn hình phụ, Android không cho mở ứng dụng này."); return; }
+                    StandardDisplay.expect(id,item.component.getPackageName());
+                }
                 // This intent is never retried with display 0.
                 activity.startActivity(intent,ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());
+                if (standard) { confirmStandard(item,token,id,0); return; }
                 host.caption(id,item.name,item.component.getPackageName());
             }
             finish();
             toast("Đã ghim màn hình ảo cho chat này.");
         } catch(RuntimeException refused) {
-            fail(token,"Không mở được ứng dụng trên màn hình ảo. Hãy thử ứng dụng khác.");
+            fail(token,standard?"APP_LAUNCH_FAILED: Android từ chối mở trên màn hình phụ.":"Không mở được ứng dụng trên màn hình ảo. Hãy thử ứng dụng khác.");
         }
+    }
+    private void confirmStandard(Item item,Object token,int id,int attempt) {
+        if (aborted || !current(activity,chat) || host.running() || !owns(chat,token)) { fail(token,"Phiên đã thay đổi."); return; }
+        if (StandardDisplay.verified(id,host.inputService())) {
+            host.caption(id,item.name+" · Không root",item.component.getPackageName());
+            finish(); toast("Đã xác nhận ứng dụng trên màn hình phụ. Chạm thử; không nhập dữ liệu nhạy cảm."); return;
+        }
+        if (attempt>=25) { fail(token,"TARGET_NOT_OBSERVED: Màn hình đã tạo, không xác nhận ứng dụng trên màn hình phụ qua Trợ năng. Đã dừng."); return; }
+        main.postDelayed(()->confirmStandard(item,token,id,attempt+1),200);
     }
 }

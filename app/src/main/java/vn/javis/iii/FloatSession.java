@@ -168,7 +168,7 @@ public final class FloatSession {
     public static int begin(Object tools,String chat,boolean permitted) {
         int id;
         synchronized(host.lock()) {
-            id=state.begin(tools,chat,host.token(),!opening && permitted && host.enabled() && mode()!=DisplayState.AUTO);
+            id=state.begin(tools,chat,host.token(),!opening && (permitted || StandardDisplay.verified(host.id(),host.inputService())) && host.enabled() && mode()!=DisplayState.AUTO);
             if (id>0) {
                 slow=null;
                 ScreenLink.bind(tools,host.token(),id);
@@ -267,6 +267,7 @@ public final class FloatSession {
     // Never dismiss a replacement session or an active run.
     public static void released() {
         ScreenLink.reset();
+        StandardDisplay.clear();
         if (sidePin!=null) {
             sidePin=null;
             main.post(()->host.modeChanged(preferred()));

@@ -12,7 +12,7 @@ def read_version(text=None):
     text = FILE.read_text() if text is None else text
     names = re.findall(r"(?m)^versionName=(.*)$", text)
     codes = re.findall(r"(?m)^versionCode=(.*)$", text)
-    if len(names) != 1 or not re.fullmatch(SEMVER, names[0]):
+    if len(names) != 1 or not re.fullmatch(SEMVER+r"(?:-D)?", names[0]):
         raise ValueError("Expected a single versionName=MAJOR.MINOR.PATCH")
     if (len(codes) != 1 or not re.fullmatch(r"[1-9][0-9]{0,9}", codes[0])
             or int(codes[0]) > 2100000000):
@@ -30,6 +30,8 @@ def numbers(name):
 
 def plan():
     name, code = read_version()
+    if name.endswith("-D"):
+        raise ValueError("D build uses explicit version metadata, not main releases")
     tags = [t for t in git("tag", "--list", "v*").splitlines()
             if re.fullmatch("v" + SEMVER, t)]
     if not tags:

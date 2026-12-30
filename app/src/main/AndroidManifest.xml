@@ -267,6 +267,7 @@
             android:name="vn.javis.iii.GeminiPicker"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name="vn.javis.iii.StandardDisplayTestActivity" android:exported="false" android:taskAffinity="vn.javis.iii.side.d.selftest" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 
 </manifest>

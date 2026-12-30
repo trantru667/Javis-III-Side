@@ -12,12 +12,16 @@ public final class DisplayProbe {
     private String failure;
     private volatile boolean cancelled;
     final boolean request;
+    final boolean standard;
     String root="UNKNOWN";
     boolean hook;
     Object token;
 
     DisplayProbe(FloatSession.Host h, Context c, boolean explicit) {
-        host=h; app=c; request=explicit;
+        this(h,c,explicit,false);
+    }
+    DisplayProbe(FloatSession.Host h, Context c, boolean explicit, boolean standard) {
+        host=h; app=c; request=explicit; this.standard=standard;
     }
     void cancel() { cancelled=true; }
     boolean cancelled() { return cancelled; }
@@ -31,6 +35,12 @@ public final class DisplayProbe {
             if (cancelled) return;
             if (hasSession()) { failure="SESSION_BUSY";return; }
             // This is the only path that requests root, and only after a button press.
+            if (standard) {
+                StandardDisplay.beginRequest();
+                token=host.createSide(app);
+                if (token==null) failure="STANDARD_CREATE_FAILED";
+                return;
+            }
             if (request) host.requestRoot(app);
             long start=System.nanoTime();
             while ("CHECKING".equals(root=host.rootState()) && (request || !hook)) {
@@ -50,7 +60,7 @@ public final class DisplayProbe {
             cancelled=true;
         } catch(RuntimeException unavailable) {
             if (failure==null) failure="CONTROLLER_ERROR";
-        } finally {active.remove();}
+        } finally {if (standard) StandardDisplay.endRequest(); active.remove();}
     }
     public static long bridgeSeconds(long standard) { return active.get()==null?standard:8L; }
     public static void awaitDisplay(DisplayManager manager,int id) {
@@ -104,6 +114,7 @@ public final class DisplayProbe {
     }
     String message() {
         switch(code()) {
+            case "STANDARD_CREATE_FAILED":return "Android không tạo được màn hình phụ bằng API chuẩn. Không gọi root. Thử chế độ gốc nếu muốn.";
             case "SESSION_BUSY":return "Một phiên khác đang giữ màn hình ảo. Đóng phiên đó rồi thử lại.";
             case "ROOT_TIMED_OUT":return "Quá thời gian chờ cấp quyền. Kiểm tra thông báo từ trình quản lý root.";
             case "ROOT_DENIED":case "ROOT_REQUIRED":case "ROOT_NOT_GRANTED":

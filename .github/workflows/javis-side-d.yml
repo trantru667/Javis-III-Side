@@ -1,0 +1,61 @@
+name: Javis III Side D
+on:
+  workflow_dispatch:
+  push:
+    branches: ['4.2.*-D']
+    paths:
+      - 'app/**'
+      - 'javis/**'
+      - 'version.properties'
+      - '.github/workflows/javis-side-d.yml'
+permissions:
+  contents: read
+concurrency:
+  group: side-d-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test versioning on a local Git remote
+        run: python3 javis/test-versioning.py
+      - name: Validate D version (never advance main or create release tags)
+        id: version
+        run: |
+          NAME=$(python3 javis/versioning.py name)
+          [[ "$NAME" =~ ^4\.2\.[0-9]+-D$ && "$GITHUB_REF_NAME" = "$NAME" ]]
+          CODE=$(sed -n 's/^versionCode=//p' version.properties)
+          printf 'name=%s\ncode=%s\n' "$NAME" "$CODE" >> "$GITHUB_OUTPUT"
+        shell: bash
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends python3-lxml ripgrep unzip
+      - name: Package and verify with a temporary test key
+        run: |
+          export PATH="$JAVA_HOME/bin:/usr/bin:$PATH"
+          bash javis/ci.sh
+      - name: Save report and test artifacts
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Javis-Side-D-${{ steps.version.outputs.name }}-CI-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-result/summary.txt
+            ci-result/*-CI-only.apk
+            ci-result/*-unsigned.apk
+            ci-result/SHA256SUMS
+          retention-days: 5
+          if-no-files-found: warn

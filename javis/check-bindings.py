@@ -81,6 +81,13 @@ refs.update([
     'Lvn/javis/iii/ScreenLink;->observed(Ljava/lang/Object;Z)Z',
     'Lvn/javis/iii/ScreenLink;->annotate(Ljava/lang/String;)Ljava/lang/String;'
 ])
+refs.update([
+    'Lvn/javis/iii/StandardDisplay;->allowRoot(Z)Z',
+    'Lvn/javis/iii/StandardDisplay;->requested()Z',
+    'Lvn/javis/iii/StandardDisplay;->create(Landroid/content/Context;Landroid/view/Surface;III)Landroid/hardware/display/VirtualDisplay;',
+    'Lvn/javis/iii/StandardDisplay;->owns(Landroid/hardware/display/DisplayManager;I)Z',
+    'Lvn/javis/iii/StandardDisplay;->guarded()Z',
+])
 refs={s for s in refs if not s.startswith(('Ljava/','Landroid/'))}
 assert refs <= methods|fields, sorted(refs-(methods|fields))
 print('PASS:',len(refs),'adapter references resolved across',len(classes),'DEX classes')

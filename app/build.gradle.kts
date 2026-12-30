@@ -65,7 +65,7 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        applicationId = "vn.javis.iii.side"
+        applicationId = "vn.javis.iii.side.d"
         minSdk = 34
         targetSdk = 37
         // 版本号维护在根目录 version.properties，单独提交版本号更新不触发 main 分支 CI 构建。

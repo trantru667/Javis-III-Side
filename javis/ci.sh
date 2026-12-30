@@ -33,7 +33,7 @@ report() {
 }
 trap report EXIT
 version="$(python3 javis/versioning.py name)"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-D)?$ ]]
 download_checked(){
     local file="$1" digest="$2" url="$3"
     phase="fetch $file"
@@ -68,6 +68,8 @@ phase=touch
 python3 javis/test-touch.py
 phase=pilot
 python3 javis/test-pilot.py
+phase=standard-display
+python3 javis/test-standard-display.py
 phase=artifacts
 prefix="Javis-III-$version-Side"
 cp "$work/ci.apk" "$out/$prefix-CI-only.apk"

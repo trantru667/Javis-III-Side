@@ -289,7 +289,7 @@ internal class AgentLocalTools(
                     )
                 }
             }
-            if (activeDisplayId > 0) {
+            run {
                 vn.javis.iii.ScreenLink.before(this, guiTools, activeDisplayId, effectiveName)?.let { reason ->
                     guiTools.clearObservation()
                     return@runCatching textResult(reason)

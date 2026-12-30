@@ -67,7 +67,7 @@ internal object VirtualDisplayController {
             return if (root.isChecking) "CHECKING" else root.status.name
         }
         override fun createSide(context: Context): Any? {
-            RootAccess.awaitOrRetryIfPreviouslyGranted(context)
+            if (!vn.javis.iii.StandardDisplay.requested()) RootAccess.awaitOrRetryIfPreviouslyGranted(context)
             var result: VirtualDisplaySessionState.Token? = null
             openGeminiSession(context) { result = it }
             return result
@@ -177,7 +177,7 @@ internal object VirtualDisplayController {
                 reader = frames
                 val handler = Handler(frameWorker.looper)
                 vn.javis.iii.FrameGate.attach(frames, ::onFrameAvailable, handler)
-                if (rootAvailable()) {
+                if (vn.javis.iii.StandardDisplay.allowRoot(rootAvailable())) {
                     rootBridge = RootVirtualDisplayBridge.create(
                         appContext, frames.surface, width, height, densityDpi, rootAvailable,
                     ) { process ->
@@ -188,7 +188,7 @@ internal object VirtualDisplayController {
                     }
                 }
                 val id = rootBridge?.displayId ?: run {
-                    if (EtaApp.serviceInstance == null) return null
+                    if (EtaApp.serviceInstance == null && !vn.javis.iii.StandardDisplay.requested()) return null
                     inProcessDisplay = tryCreateInProcessVirtualDisplay(
                         appContext, frames.surface, width, height, densityDpi,
                     )
@@ -251,7 +251,7 @@ internal object VirtualDisplayController {
 
     private fun isDisplayUsable(manager: DisplayManager, displayId: Int): Boolean = try {
         val display = manager.getDisplay(displayId)
-        display != null && display.isValid && CanvasRoutingPolicy.hasRequiredDisplayFlags(display.flags)
+        vn.javis.iii.StandardDisplay.owns(manager,displayId) || (display != null && display.isValid && CanvasRoutingPolicy.hasRequiredDisplayFlags(display.flags))
     } catch (exception: Exception) {
         AndroidAgentLogger.warnThrottled("virtual_display_validation_failed") {
             "Virtual display validation failed: type=${exception.safeLogType()}"
@@ -749,6 +749,7 @@ internal object VirtualDisplayController {
         height: Int,
         densityDpi: Int,
     ): VirtualDisplay? = runCatching {
+        if (vn.javis.iii.StandardDisplay.requested()) return@runCatching vn.javis.iii.StandardDisplay.create(appContext,surface,width,height,densityDpi)
         runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/hardware/display/") }
         val dm = appContext.getSystemService(DisplayManager::class.java) ?: return@runCatching null
         val config = VirtualDisplayConfig.Builder(

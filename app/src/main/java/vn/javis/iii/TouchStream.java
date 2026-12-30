@@ -54,7 +54,7 @@ public final class TouchStream {
         ty=map(Float.intBitsToFloat((int)point),bh,h);
     }
     private boolean valid() {
-        if(owner!=this || service!=host.inputService() || generation!=host.inputGeneration()) return false;
+        if(!StandardDisplay.manualAllowed(id,service) || owner!=this || service!=host.inputService() || generation!=host.inputGeneration()) return false;
         synchronized(host.lock()) {return token==host.token() && host.id()==id;}
     }
     public void move(long point) {
@@ -68,12 +68,12 @@ public final class TouchStream {
         FrameGate.input();
         if(stopped || ending) return true;
         if(!valid()) {stop(false);return true;}
-        if(disabled) {stop(true);return false;}
+        if(disabled) {stop(true);return StandardDisplay.guarded();}
         MAIN.removeCallbacks(hold);
         if(dragged || !accepted) target(point);
         ending=true;
         pump();
-        return !fallbackRequested;
+        return StandardDisplay.guarded() || !fallbackRequested;
     }
     public void cancel() {
         if(stopped || ending) return;
