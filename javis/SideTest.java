@@ -74,6 +74,15 @@ public final class SideTest {
         check(!owns(chat,token));
         check(begin(owner,"conv-new",false)==0);
         check(screenContext(owner,"").isEmpty());
+        ShizukuAgentBridge.chosen=true;
+        check(begin(owner,"conv-new",true)==0);
+        check(ShizukuAgentBridge.last==owner&&ShizukuAgentBridge.lastChat.equals("conv-new"));
+        check(parked()&&h.token==token);
+        ShizukuAgentBridge.chosen=false;
+        ShizukuDisplayPanel.opened=true;
+        check(begin(owner,"conv-new",true)==0);
+        check(parked()&&h.token==token);
+        ShizukuDisplayPanel.opened=false;
         check(begin(owner,"conv-new",true)==26);
         check(!parked() && pinned() && !resting() && !h.manual);
         SideTarget runTarget=pick("conv-new");

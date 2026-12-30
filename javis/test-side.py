@@ -19,6 +19,18 @@ with tempfile.TemporaryDirectory() as tmp:
         static boolean manualAllowed(int id,android.accessibilityservice.AccessibilityService s){return true;}
         static String guard(int id,String name,android.accessibilityservice.AccessibilityService s){return null;}
     }''')
+    fake('vn/javis/iii/ShizukuDisplayPanel','''class ShizukuDisplayPanel {
+        static boolean opened;
+        static boolean active(){return opened;}
+        static void disable(){opened=false;}
+        static void promote(String old,String id){}
+    }''')
+    fake('vn/javis/iii/ShizukuAgentBridge','''class ShizukuAgentBridge {
+        static boolean chosen;
+        static Object last; static String lastChat;
+        static void bind(Object tools,String chat){last=tools;lastChat=chat;}
+        static boolean selected(android.content.Context c){return chosen;}
+    }''')
     fake('android/os/Looper','public class Looper {public static Looper getMainLooper(){return null;}}')
     fake('android/os/Handler','''public class Handler {
         public Handler(Looper looper){}
