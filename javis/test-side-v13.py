@@ -25,7 +25,7 @@ assert 'verified=visible&&mapped&&!primaryPrompt&&p==null&&targetVisible()' in p
 tap=panel[panel.index('private void tap('):panel.index('private void fail(')]
 assert 'if(lastMain!=null&&lastMain.matched()' in tap
 assert 'setDisplayId(id)' in tap and 'setDisplayId(Display.DEFAULT_DISPLAY)' not in panel
-assert panel.count('svc.dispatchGesture(')==1 and 'performAction(' not in prompt+panel
+assert panel[panel.index('private void tap('):panel.index('String agentChat()')].count('svc.dispatchGesture(')==1 and 'performAction(' not in prompt+panel
 assert 'ui.icon("Ẩn bảng",false)' in panel and 'ui.icon("Đóng phiên",true)' in panel
 assert 'hide.setOnClickListener(v->hidePanel())' in panel and 'end.setOnClickListener(v->close())' in panel
 assert 'b.setContentDescription(description)' in ui and 'b.setTooltipText(description)' in ui

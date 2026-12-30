@@ -28,11 +28,18 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     static void selfTestPressed(int id){if(isTestDisplay(id))testPassed=true;}
     static boolean active(){return live!=null;}
     static boolean isTestDisplay(int id){return id>0 && id==testId && active();}
-    private static final int REQ=4213,DPI=280;
+    private static final int REQ=4214,DPI=280;
     private final Application app;
     private final FloatSession.Host host;
     private final ComponentName component;
     private final String name;
+    private String chat;
+    private final boolean agentRequested;
+    private boolean agentConsent,agentBusy;
+    private CheckBox agentSwitch;
+    private ShizukuAgentSnapshot.Snapshot agentSnapshot;
+    private Object snapshotOwner;
+    private long snapshotAt;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Shizuku.UserServiceArgs args;
     private final SharedPreferences profilePrefs;
@@ -80,12 +87,22 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     private final Shizuku.OnBinderDeadListener died=()->main.post(()->{
         if(attempt!=null&&!closed&&!stopping)fail("SHIZUKU_DISCONNECTED · Phiên đã dừng.");
     });
-    static void show(Activity a,FloatSession.Host h,ComponentName c,String name){
-        if(active()||h.running()||h.token()!=null){FloatSession.toast("Đóng phiên cũ trước khi thử Shizuku.");return;}
+    static void show(Activity a,FloatSession.Host h,ComponentName c,String name){showInternal(a,h,c,name,false,FloatSession.currentChat());}
+    static boolean showAgent(Activity a,FloatSession.Host h,ComponentName c,String name,String chat){
+        if(a==null||h==null||chat==null||!chat.equals(FloatSession.currentChat())||!h.enabled()||!h.running()||!a.hasWindowFocus())return false;
+        showInternal(a,h,c,name,true,chat);
+        return live!=null&&live.agentRequested&&chat.equals(live.chat)&&live.component.equals(c);
+    }
+    static boolean checked(){return testPassed;}
+    static ShizukuDisplayPanel session(){return live;}
+    static void promote(String old,String id){ShizukuDisplayPanel p=live;if(p!=null&&old.equals(p.chat))p.chat=id;}
+    static void disable(){ShizukuDisplayPanel p=live;if(p!=null)p.close();}
+    private static void showInternal(Activity a,FloatSession.Host h,ComponentName c,String name,boolean agent,String chat){
+        if(active()||(!agent&&h.running())||h.token()!=null){FloatSession.toast("Đóng phiên cũ trước khi thử Shizuku.");return;}
         if(!c.getPackageName().equals(a.getPackageName())&&!testPassed){
             FloatSession.toast("Hãy kiểm tra bằng Javis và chạm bộ đếm thành công trước.");return;
         }
-        ShizukuDisplayPanel p=new ShizukuDisplayPanel(a,h,c,name);live=p;
+        ShizukuDisplayPanel p=new ShizukuDisplayPanel(a,h,c,name,agent,chat);live=p;
         StandardDisplay.setShizukuGuard(true);
         try{
             p.app.registerActivityLifecycleCallbacks(p);
@@ -97,6 +114,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     static void reveal(Activity a){
         ShizukuDisplayPanel p=live;
         if(p==null||p.closed){FloatSession.toast("Phiên đã đóng. Mở lại từ thanh bên.");return;}
+        if(p.chat!=null&&!p.chat.equals(FloatSession.currentChat())){FloatSession.toast("Phiên thuộc cuộc trò chuyện khác.");return;}
         try{p.open(a);}catch(RuntimeException unavailable){FloatSession.toast("Chưa hiện được bảng. Phiên vẫn giữ nếu màn hình còn hợp lệ.");}
     }
     static boolean wantsHold(long token){ShizukuDisplayPanel p=live;return p!=null&&!p.closed&&p.attempt!=null&&p.holdToken==token&&token!=0;}
@@ -107,14 +125,14 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         p.holdToken=0;p.holdReady=false;p.fail("HOLD_SERVICE_LOST · Phiên nền đã dừng.");
     }}
     static void notificationClose(long token){ShizukuDisplayPanel p=live;if(p!=null&&p.holdToken==token)p.close();}
-    private ShizukuDisplayPanel(Activity a,FloatSession.Host h,ComponentName c,String name){
-        app=a.getApplication();host=h;component=c;this.name=name;
+    private ShizukuDisplayPanel(Activity a,FloatSession.Host h,ComponentName c,String name,boolean agent,String chat){
+        app=a.getApplication();host=h;component=c;this.name=name;this.chat=chat;agentRequested=agent;
         profilePrefs=app.getSharedPreferences("javis_side_display_profiles",Context.MODE_PRIVATE);
         int orientation=-1;
         try{orientation=app.getPackageManager().getActivityInfo(c,0).screenOrientation;}catch(PackageManager.NameNotFoundException ignored){}
         profile=SideDisplayProfile.choose(profilePrefs.getString(c.flattenToString(),null),orientation);
         args=new Shizuku.UserServiceArgs(new ComponentName(a,ShizukuDisplayService.class))
-            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123014);
+            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123015);
     }
     private boolean current(Attempt a){return !closed&&!stopping&&attempt==a;}
     private void open(Activity a){
@@ -162,7 +180,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             final int slop=ViewConfiguration.get(a).getScaledTouchSlop();
             @Override public boolean onTouch(View v,MotionEvent event){
                 int action=event.getActionMasked();
-                if(action==MotionEvent.ACTION_DOWN){downX=event.getX();downY=event.getY();armed=event.getPointerCount()==1;}
+                if(action==MotionEvent.ACTION_DOWN){invalidateAgent();downX=event.getX();downY=event.getY();armed=event.getPointerCount()==1;}
                 else if(action==MotionEvent.ACTION_MOVE){
                     if(event.getPointerCount()!=1||Math.abs(event.getX()-downX)>slop||Math.abs(event.getY()-downY)>slop)armed=false;
                 }else if(action==MotionEvent.ACTION_UP){
@@ -172,7 +190,18 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
                 return true;
             }
         });
-        connect=ui.button("Kết nối & kiểm tra",true);connect.setOnClickListener(v->start());
+        if(!component.getPackageName().equals(app.getPackageName())){
+            agentSwitch=new CheckBox(ui.context());agentSwitch.setText("Cho Agent đọc nội dung và chạm trong ứng dụng này");
+            agentSwitch.setTextColor(ui.text);agentSwitch.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));
+            agentSwitch.setChecked(agentConsent);agentSwitch.setOnCheckedChangeListener((v,selected)->{
+                agentConsent=selected;invalidateAgent();
+            });box.addView(agentSwitch);
+            if(agentRequested)box.addView(ui.label("Agent yêu cầu mở app này. Kết nối cho Agent sẽ giới hạn thao tác trong phiên và ứng dụng đã chọn.",12,false));
+        }
+        connect=ui.button("Kết nối & kiểm tra",true);connect.setOnClickListener(v->{
+            if(agentRequested&&agentSwitch!=null)agentSwitch.setChecked(true);
+            start();
+        });
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,ui.dp(48));bp.topMargin=ui.dp(12);box.addView(connect,bp);
         permissionButton=ui.button("Quyền HyperOS",false);
         permissionButton.setOnClickListener(v->permissionOptions());
@@ -195,7 +224,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     }
     private void hidePanel(){if(attempt==null&&!waiting){close();return;}detachUi();}
     private void detachUi(){
-        setVisible(false);AlertDialog old=dialog;dialog=null;preview=null;status=null;connect=null;profileSelect=null;permissionButton=null;locationStatus=null;owner=null;
+        setVisible(false);AlertDialog old=dialog;dialog=null;preview=null;status=null;connect=null;profileSelect=null;permissionButton=null;agentSwitch=null;locationStatus=null;owner=null;
         if(old!=null){old.setOnDismissListener(null);try{old.dismiss();}catch(RuntimeException ignored){}}
     }
     private void setVisible(boolean value){
@@ -217,12 +246,12 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         }
         if(connect!=null){
             connect.setEnabled(!closed&&!waiting&&!stopping&&attempt==null);
-            connect.setText(attempt==null?"Kết nối & kiểm tra":"Phiên đang chạy");
+            connect.setText(attempt==null?(agentRequested?"Kết nối cho Agent":"Kết nối & kiểm tra"):"Phiên đang chạy");
         }
     }
     private void setReport(String msg){report=msg;refreshUi();}
     private void start(){
-        if(closed||!visible||attempt!=null||waiting||stopping||owner==null)return;
+        if(closed||!visible||attempt!=null||waiting||stopping||owner==null||chat==null||!chat.equals(FloatSession.currentChat()))return;
         fault=null;inputFault=null;promptPermit=null;clearObservation();
         try{
             if(!Shizuku.pingBinder()){setReport("SHIZUKU_OFFLINE · Khởi động bằng Wireless Debugging.");return;}
@@ -413,7 +442,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         else if(primaryPrompt)setReport("Display #"+id+" · Popup quyền trên màn chính. Ẩn bảng và tự chọn, không cần về Home.");
         else if(!mapped)setReport("Display #"+id+" · Kích thước/hướng thực tế khác preset · Đóng phiên, chọn lại dọc/ngang.");
         else if(p!=null)setReport("Display #"+id+" · HyperOS chờ bạn cấp quyền. "+(promptPermit==null?"Bấm Xử lý popup quyền.":"Chạm trực tiếp một nút trong 20 giây."));
-        else if(verified)setReport("Display #"+id+" · "+profile.width+"×"+profile.height+" · Đã xác nhận · Chạm thử (chưa hỗ trợ bàn phím/agent).");
+        else if(verified)setReport("Display #"+id+" · "+profile.width+"×"+profile.height+" · Đã xác nhận · Chạm thử (Agent nếu đã cho phép; chưa có bàn phím).");
         else if(rendered)setReport("Display #"+id+" · Có hình ảnh, chưa xác nhận Trợ năng · Tạm khóa cảm ứng. Nếu có popup, mở Quyền HyperOS.");
         else setReport("Display #"+id+" · Đang chờ hình ảnh và Trợ năng.");
     }
@@ -427,7 +456,8 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         main.postDelayed(()->watch(a),SystemClock.uptimeMillis()<observeUntil?350:750);
     }
     private void tap(float x,float y){
-        if(!visible||preview==null||!geometryMatches())return;
+        if(!visible||preview==null||agentBusy||!geometryMatches())return;
+        invalidateAgent();
         if(lastMain!=null&&lastMain.matched()&&SystemClock.uptimeMillis()<observeUntil)return;
         float[] point=profile.map(x,y,preview.getWidth(),preview.getHeight());
         if(point==null)return;
@@ -459,12 +489,70 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             else {inputFault=null;refreshUi();}
         }catch(RuntimeException e){inputFault="INPUT_DENIED · Không chuyển sang màn hình chính.";refreshUi();}
     }
+    String agentChat(){return chat;}
+    String agentPackage(){return component.getPackageName();}
+    String agentName(){return name;}
+    boolean agentPending(){return !closed&&fault==null&&(attempt!=null||waiting||dialog!=null);}
+    String agentFault(){return fault;}
+    void invalidateAgent(){agentSnapshot=null;snapshotOwner=null;}
+    private boolean agentReady(String who){
+        if(who==null||!who.equals(chat)||!who.equals(FloatSession.currentChat())||!agentConsent||closed||agentBusy||!holdReady||!rendered||
+                !host.enabled()||host.token()!=null||!geometryMatches()||!targetVisible())return false;
+        try{return Shizuku.pingBinder()&&Shizuku.getUid()==2000&&Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED;}
+        catch(RuntimeException denied){return false;}
+    }
+    org.json.JSONObject agentStatus(String who){
+        if(!agentReady(who))return null;
+        try{return new org.json.JSONObject().put("ok",true).put("canvas","virtual").put("backend","shizuku_adb")
+            .put("display_id",id).put("launch_status","confirmed").put("app_name",name).put("package_name",agentPackage())
+            .put("width",profile.width).put("height",profile.height);}
+        catch(org.json.JSONException e){return null;}
+    }
+    org.json.JSONObject agentObserve(Object tools,String who){
+        if(!agentReady(who))return null;
+        invalidateAgent();
+        ShizukuAgentSnapshot.Snapshot observed=ShizukuAgentSnapshot.read(host.inputService(),id,agentPackage(),profile.width,profile.height);
+        if(observed==null)return null;
+        try{
+            org.json.JSONObject info=agentStatus(who);
+            if(info==null)return null;
+            info.put("tool","observe_screen").put("coordinate_space","pixel").put("nodes",observed.json())
+                .put("note","Chỉ có cây nút Trợ năng của app đích, không có screenshot. Dùng tap_element với index hoặc tap tọa độ pixel trên nút đã quan sát.");
+            agentSnapshot=observed;snapshotOwner=tools;snapshotAt=SystemClock.uptimeMillis();
+            return info;
+        }catch(org.json.JSONException e){return null;}
+    }
+    boolean agentTap(Object tools,String who,String tool,org.json.JSONObject args,java.util.concurrent.atomic.AtomicBoolean cancelled,
+                     java.util.concurrent.CompletableFuture<String> outcome){
+        if(cancelled.get()||!agentReady(who)||agentSnapshot==null||snapshotOwner!=tools||SystemClock.uptimeMillis()-snapshotAt>20000)return false;
+        final ShizukuAgentSnapshot.Snapshot previous=agentSnapshot;
+        final ShizukuAgentSnapshot.Node selected=previous.select(tool,args,profile.width,profile.height);
+        if(selected==null)return false;
+        final AccessibilityService svc=host.inputService();
+        final ShizukuAgentSnapshot.Snapshot fresh=ShizukuAgentSnapshot.read(svc,id,agentPackage(),profile.width,profile.height);
+        if(fresh==null||!fresh.same(selected)||!targetAt(svc,selected.x(),selected.y())){invalidateAgent();return false;}
+        if(cancelled.get())return false;
+        final int clicked=id;final Attempt a=attempt;
+        invalidateAgent();agentBusy=true;
+        try{
+            Path path=new Path();path.moveTo(selected.x(),selected.y());
+            GestureDescription gesture=new GestureDescription.Builder().setDisplayId(clicked)
+                .addStroke(new GestureDescription.StrokeDescription(path,0,60)).build();
+            boolean sent=svc.dispatchGesture(gesture,new AccessibilityService.GestureResultCallback(){
+                @Override public void onCompleted(GestureDescription g){if(current(a)&&id==clicked)agentBusy=false;outcome.complete(current(a)&&id==clicked&&!cancelled.get()?"completed":"cancelled");}
+                @Override public void onCancelled(GestureDescription g){if(current(a)&&id==clicked)agentBusy=false;outcome.complete("cancelled");}
+            },main);
+            if(!sent){agentBusy=false;outcome.complete("denied");}
+            main.postDelayed(()->{if(!outcome.isDone()){if(current(a)&&id==clicked)agentBusy=false;outcome.complete("timeout");}},2000);
+            return true;
+        }catch(RuntimeException e){agentBusy=false;outcome.complete("denied");return false;}
+    }
     private void fail(String msg){
         if(closed||stopping)return;
         if(fault==null)fault=msg;setReport(fault);stop();
     }
     private void stop(){
-        verified=false;observeUntil=0;launchOwner=null;testId=-1;id=-1;waiting=false;inputFault=null;promptPermit=null;
+        verified=false;agentConsent=false;agentBusy=false;invalidateAgent();observeUntil=0;launchOwner=null;testId=-1;id=-1;waiting=false;inputFault=null;promptPermit=null;
         Attempt a=attempt;attempt=null; // Fence callbacks from intentional teardown or previous connection.
         long oldHold=holdToken;holdToken=0;holdReady=false;
         if(oldHold!=0)ShizukuHoldService.stop(app);

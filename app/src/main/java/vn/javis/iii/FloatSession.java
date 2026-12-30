@@ -41,7 +41,7 @@ public final class FloatSession {
     private static WeakReference<AlertDialog> dialog=new WeakReference<>(null);
     private static final SharedPreferences.OnSharedPreferenceChangeListener listener=(s,k)->{
         if (KEY.equals(k)) main.post(()->{
-            if (!host.enabled()) closeIdle();
+            if (!host.enabled()){ ShizukuDisplayPanel.disable();closeIdle(); }
             else showOptions(last.get());
         });
     };
@@ -58,6 +58,7 @@ public final class FloatSession {
         if (old!=null && old.promotes(id) && host!=null) {
             synchronized(host.lock()) { state.promoteDraft(old.key,id); }
         }
+        if(old!=null&&old.promotes(id))ShizukuDisplayPanel.promote(old.key,id);
         selection(id);
     }
     public static void sidebar() {
@@ -167,6 +168,8 @@ public final class FloatSession {
     }
 
     public static int begin(Object tools,String chat,boolean permitted) {
+        ShizukuAgentBridge.bind(tools,chat);
+        if(ShizukuAgentBridge.selected(app)||ShizukuDisplayPanel.active())return 0;
         int id;
         synchronized(host.lock()) {
             id=state.begin(tools,chat,host.token(),!opening && (permitted || StandardDisplay.verified(host.id(),host.inputService())) && host.enabled() && mode()!=DisplayState.AUTO);
@@ -236,6 +239,8 @@ public final class FloatSession {
     }
 
     static Host touchHost() {return host;}
+    static Activity foregroundActivity(){Activity a=last.get();return a!=null&&!a.isDestroyed()&&!a.isFinishing()&&a.hasWindowFocus()?a:null;}
+    static String currentChat(){SideTarget t=target;return t==null?null:t.key;}
     static boolean resting() {return slow!=null;}
     public static long previewInterval(long original) {
         // When resting, the rate is controlled before full-frame decoding.

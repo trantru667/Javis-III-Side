@@ -88,6 +88,7 @@ refs.update([
     'Lvn/javis/iii/StandardDisplay;->owns(Landroid/hardware/display/DisplayManager;I)Z',
     'Lvn/javis/iii/StandardDisplay;->guarded()Z',
 ])
+refs.add('Lvn/javis/iii/ShizukuAgentBridge;->route(Ljava/lang/Object;Ljava/lang/String;Lorg/json/JSONObject;Ljava/util/concurrent/atomic/AtomicBoolean;)Ljava/lang/String;')
 refs={s for s in refs if not s.startswith(('Ljava/','Landroid/'))}
 assert refs <= methods|fields, sorted(refs-(methods|fields))
 print('PASS:',len(refs),'adapter references resolved across',len(classes),'DEX classes')

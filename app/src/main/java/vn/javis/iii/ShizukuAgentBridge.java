@@ -1,0 +1,133 @@
+package vn.javis.iii;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.pm.*;
+import android.os.Looper;
+import android.os.SystemClock;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Agent GUI routing after the existing executor's authorization checks.
+ * The main-thread panel remains the single display owner. No native/root fallback.
+ */
+public final class ShizukuAgentBridge {
+    private static final Map<Object,String> chats=Collections.synchronizedMap(new WeakHashMap<>());
+    static void bind(Object tools,String chat){if(tools!=null&&chat!=null)chats.put(tools,chat);}
+    static boolean selected(Context c){
+        return c!=null&&SideBackend.fromPreference(c.getSharedPreferences("javis_side_backend",0).getString("preferred_backend",null))==SideBackend.SHIZUKU;
+    }
+    private static String error(String code,String message){
+        try{return new JSONObject().put("ok",false).put("code",code).put("canvas","virtual").put("backend","shizuku_adb").put("message",message).toString();}
+        catch(JSONException impossible){return "{\"ok\":false,\"code\":\"SHIZUKU_ERROR\"}";}
+    }
+    private static String waitUser(){return error("SHIZUKU_CONFIRMATION_REQUIRED","Hãy chờ người dùng kết nối/đồng ý trong bảng Shizuku. Không mở app trên màn chính, không lặp lệnh.");}
+    private static <T>T onMain(AtomicBoolean cancelled,Callable<T> work) throws Exception{
+        if(cancelled.get())throw new CancellationException();
+        if(Looper.myLooper()==Looper.getMainLooper())return work.call();
+        FutureTask<T> task=new FutureTask<>(()->{if(cancelled.get())throw new CancellationException();return work.call();});
+        FloatSession.main.post(task);
+        try{return task.get(3000,TimeUnit.MILLISECONDS);}
+        catch(Exception e){task.cancel(false);throw e;}
+    }
+    public static String route(Object tools,String tool,JSONObject args,AtomicBoolean cancelled){
+        if(!ShizukuAgentPolicy.intercept(selected(FloatSession.app),ShizukuDisplayPanel.active(),tool))return null;
+        final String who=chats.get(tools);
+        if(!ShizukuAgentPolicy.validOwner(who,FloatSession.currentChat(),null))return error("SHIZUKU_CHAT_REQUIRED","Mở đúng chat Javis đang chạy trên màn chính. Phiên khác không được dùng display.");
+        if(cancelled==null||cancelled.get())return error("SHIZUKU_CANCELLED","Tác vụ đã dừng.");
+        if(Looper.myLooper()==Looper.getMainLooper())return error("SHIZUKU_WORKER_REQUIRED","Không chặn luồng giao diện.");
+        try{
+            if("launch_app".equals(tool))return launch(who,args,cancelled);
+            if("release_gui".equals(tool)){
+                onMain(cancelled,()->{ShizukuDisplayPanel p=owned(who);if(p!=null)p.invalidateAgent();return null;});
+                return new JSONObject().put("ok",true).put("tool",tool).put("canvas","virtual").put("retained",true).toString();
+            }
+            if("get_current_context".equals(tool)||"observe_screen".equals(tool)){
+                JSONObject result=onMain(cancelled,()->{
+                    ShizukuDisplayPanel p=owned(who);
+                    return p==null?null:"observe_screen".equals(tool)?p.agentObserve(tools,who):p.agentStatus(who);
+                });
+                return result==null?error("SHIZUKU_NOT_READY","Mở màn ảo, xác nhận app đích và bật Cho Agent. Không đọc màn chính."):result.toString();
+            }
+            if("tap".equals(tool)||"tap_element".equals(tool)){
+                CompletableFuture<String> completion=new CompletableFuture<>();
+                Boolean queued=onMain(cancelled,()->{
+                    ShizukuDisplayPanel p=owned(who);return p!=null&&p.agentTap(tools,who,tool,args,cancelled,completion);
+                });
+                if(!queued)return error("SHIZUKU_TAP_REFUSED","Nút chưa được quan sát, đã thay đổi, hoặc app đích chưa được xác nhận. Dùng observe_screen.");
+                String result=completion.get(2500,TimeUnit.MILLISECONDS);
+                if(!"completed".equals(result))return error("SHIZUKU_TAP_NOT_CONFIRMED","Android không xác nhận thao tác. Quan sát lại; không lặp tự động.");
+                return new JSONObject().put("ok",true).put("tool",tool).put("canvas","virtual")
+                    .put("backend","shizuku_adb").put("note","Chạm hoàn tất. Dùng observe_screen trước bước tiếp theo.").toString();
+            }
+            return error("SHIZUKU_TOOL_UNSUPPORTED","Backend thử nghiệm chỉ hỗ trợ mở app, quan sát cây giao diện và chạm nút. Không chuyển sang màn chính.");
+        }catch(InterruptedException interrupted){Thread.currentThread().interrupt();return error("SHIZUKU_CANCELLED","Tác vụ đã dừng.");}
+        catch(Exception e){return error("SHIZUKU_UNAVAILABLE","Không xác nhận được thao tác. Không có fallback màn chính.");}
+    }
+    private static ShizukuDisplayPanel owned(String who){
+        ShizukuDisplayPanel p=ShizukuDisplayPanel.session();
+        return p!=null&&ShizukuAgentPolicy.validOwner(who,FloatSession.currentChat(),p.agentChat())&&who.equals(p.agentChat())?p:null;
+    }
+    private static final class Target {
+        final ComponentName component;final String label;
+        Target(ComponentName c,String l){component=c;label=l;}
+    }
+    private static Target resolve(Context c,JSONObject args){
+        String pkg=args.optString("package_name","").trim(),label=args.optString("app_name","").trim();
+        if(pkg.isEmpty()&&label.isEmpty())return null;
+        PackageManager pm=c.getPackageManager();
+        if(pkg.isEmpty()){
+            Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            Set<String> matches=new HashSet<>();
+            for(ResolveInfo ri:pm.queryIntentActivities(query,0)){
+                if(ri.activityInfo!=null&&ri.activityInfo.enabled&&ri.activityInfo.exported&&label.equalsIgnoreCase(ri.loadLabel(pm).toString().trim()))matches.add(ri.activityInfo.packageName);
+            }
+            if(matches.size()!=1)return null;pkg=matches.iterator().next();
+        }
+        if(pkg.equals(c.getPackageName()))return null; // Self-test remains a manual prerequisite.
+        Intent i=pm.getLaunchIntentForPackage(pkg);if(i==null)return null;
+        ComponentName component=i.getComponent();if(component==null)component=i.resolveActivity(pm);
+        if(component==null||!pkg.equals(component.getPackageName()))return null;
+        try{
+            ActivityInfo ai=pm.getActivityInfo(component,0);if(!ai.enabled||!ai.exported)return null;
+            return new Target(component,pm.getApplicationLabel(ai.applicationInfo).toString());
+        }catch(PackageManager.NameNotFoundException absent){return null;}
+    }
+    private static String launch(String who,JSONObject args,AtomicBoolean cancelled)throws Exception{
+        if(!ShizukuAgentPolicy.acceptsDisplay(args.optString("display","auto")))return error("SHIZUKU_MAIN_DISABLED","Bạn đã chọn Shizuku. Chọn backend khác trong giao diện nếu muốn dùng màn chính.");
+        Context c=FloatSession.app;FloatSession.Host h=FloatSession.touchHost();
+        if(c==null||h==null||!h.enabled())return error("SHIZUKU_DISABLED","Bật Màn hình ảo chạy nền trong Javis.");
+        Target target=resolve(c,args);if(target==null)return error("SHIZUKU_APP_NOT_FOUND","Chỉ định đúng package hoặc tên app duy nhất trong danh sách.");
+        String requestedPackage=target.component.getPackageName();
+        String state=onMain(cancelled,()->{
+            if(!who.equals(FloatSession.currentChat()))return "other";
+            ShizukuDisplayPanel p=ShizukuDisplayPanel.session();
+            if(p!=null){
+                if(owned(who)==null||!requestedPackage.equals(p.agentPackage()))return "busy";
+                return "existing";
+            }
+            if(h.token()!=null)return "busy";
+            if(!ShizukuDisplayPanel.checked())return "check";
+            Activity a=FloatSession.foregroundActivity();if(a==null)return "foreground";
+            return ShizukuDisplayPanel.showAgent(a,h,target.component,target.label,who)?"requested":"foreground";
+        });
+        if("check".equals(state))return error("SHIZUKU_SELF_TEST_REQUIRED","Trong thanh bên: Màn hình ảo → Shizuku → Kiểm tra bằng Javis; chạm bộ đếm rồi đóng phiên thử.");
+        if("foreground".equals(state))return error("SHIZUKU_FOREGROUND_REQUIRED","Mở Javis và tạo phiên Shizuku từ thanh bên; bật Cho Agent, rồi gửi lại yêu cầu.");
+        if("busy".equals(state)||"other".equals(state))return error("SHIZUKU_SESSION_BUSY","Phiên khác/app khác đang giữ display. Người dùng cần đóng phiên trước khi đổi app.");
+        long deadline=SystemClock.uptimeMillis()+25000;
+        do{
+            if(cancelled.get()||!who.equals(FloatSession.currentChat()))return error("SHIZUKU_CANCELLED","Đã dừng chờ kết nối.");
+            JSONObject ready=onMain(cancelled,()->{
+                ShizukuDisplayPanel p=owned(who);if(p==null||!requestedPackage.equals(p.agentPackage()))return null;
+                return p.agentStatus(who);
+            });
+            if(ready!=null)return ready.put("tool","launch_app").put("canvas_reason","shizuku_backend_selected").toString();
+            Boolean pending=onMain(cancelled,()->{ShizukuDisplayPanel p=owned(who);return p!=null&&p.agentPending();});
+            if(!pending)return error("SHIZUKU_LAUNCH_UNCONFIRMED","Phiên bị đóng hoặc Android chưa xác nhận ứng dụng. Kiểm tra trạng thái trong bảng Shizuku.");
+            Thread.sleep(300);
+        }while(SystemClock.uptimeMillis()<deadline);
+        return waitUser();
+    }
+}

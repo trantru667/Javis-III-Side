@@ -23,6 +23,7 @@ python3 -B "$here/zoom.py"
 python3 -B "$here/touch.py"
 python3 -B "$here/side.py"
 python3 -B "$here/standard-display.py"
+python3 -B "$here/shizuku-agent.py"
 bash "$here/pilot-build.sh"
 java -Xmx2700m -jar "$jar" b bytecode -o identity.apk
 unzip -p identity.apk classes.dex >decoded/classes.dex

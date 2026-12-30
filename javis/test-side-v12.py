@@ -51,7 +51,7 @@ assert 'getWindowsOnAllDisplays().get(id)' in prompt
 assert 'getLayer()>layer' in prompt
 for bad in ['performAction(', 'Runtime.getRuntime','ProcessBuilder','appops set','pm grant']:
  assert bad not in prompt+panel,bad
-assert panel.count('svc.dispatchGesture(')==1
+assert panel[panel.index('private void tap('):panel.index('String agentChat()')].count('svc.dispatchGesture(')==1
 assert 'action==MotionEvent.ACTION_UP' in panel and 'ACTION_DOWN' in panel and 'getScaledTouchSlop' in panel
 assert 'node.isPassword()||node.isEditable()' in prompt
 print('PASS: manual-only launch prompt and official settings handoff contracts')
