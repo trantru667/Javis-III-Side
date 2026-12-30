@@ -73,6 +73,7 @@ python3 javis/test-standard-display.py
 phase=shizuku
 python3 javis/test-shizuku.py
 python3 javis/test-side-backend.py
+python3 javis/test-side-v12.py
 phase=artifacts
 prefix="Javis-III-$version-Side"
 cp "$work/ci.apk" "$out/$prefix-CI-only.apk"

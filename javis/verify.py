@@ -46,7 +46,7 @@ assert 'vn.javis.iii.JavisShizukuProvider' in manifest and 'vn.javis.iii.side.d.
 assert 'android.permission.INTERACT_ACROSS_USERS_FULL' in manifest
 assert b'Lvn/javis/iii/ShizukuDisplayService;' in second and b'Lrikka/shizuku/Shizuku;' in second
 assert 'vn.javis.iii.ShizukuHoldService' in manifest and 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE' in manifest
-assert all(x in second for x in [b'Lvn/javis/iii/ShizukuFrames;',b'Lvn/javis/iii/SideBackend;',b'Lvn/javis/iii/ShizukuHoldService;'])
+assert all(x in second for x in [b'Lvn/javis/iii/ShizukuFrames;',b'Lvn/javis/iii/SideBackend;',b'Lvn/javis/iii/ShizukuHoldService;',b'Lvn/javis/iii/SideDisplayProfile;',b'Lvn/javis/iii/HyperOsLaunchPrompt;'])
 for label in ["package: name='vn.javis.iii.side.d'","application-label-vi:'Javis III Side D'","name='io.github.mangi.eta.ui.MainActivity'","sdkVersion:'34'","native-code: 'arm64-v8a'"]:
     assert label in badge,label
 assert '"vi"' in dump(fork,'xmltree','res/xml/locales_config.xml')
