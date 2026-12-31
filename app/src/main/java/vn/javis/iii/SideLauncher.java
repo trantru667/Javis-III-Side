@@ -143,28 +143,34 @@ final class SideLauncher {
         search.setBackground(ui.rounded(ui.inset,18,false));search.setPadding(dp,dp/2,dp,dp/2);
         search.setEnabled(false);
         view.addView(search,-1,-2);
-        TextView modeTitle=ui.label("Chế độ màn hình",14,true);
-        modeTitle.setPadding(0,dp,0,dp/3);view.addView(modeTitle);
-        android.widget.RadioGroup modes=new android.widget.RadioGroup(ui.context());
-        modes.setOrientation(android.widget.RadioGroup.VERTICAL);
-        android.widget.RadioButton root=new android.widget.RadioButton(ui.context());
-        root.setId(SideBackend.ROOT);root.setText("Root / LSPosed");root.setTextColor(ui.text);
-        android.widget.RadioButton noRoot=new android.widget.RadioButton(ui.context());
-        noRoot.setId(SideBackend.STANDARD);noRoot.setText("API Android chuẩn · Thử nghiệm");noRoot.setTextColor(ui.text);
-        android.widget.RadioButton shizuku=new android.widget.RadioButton(ui.context());
-        shizuku.setId(SideBackend.SHIZUKU);shizuku.setText("Shizuku · ADB không root");shizuku.setTextColor(ui.text);
-        for(android.widget.RadioButton rb:new android.widget.RadioButton[]{root,noRoot,shizuku}){
-            rb.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));modes.addView(rb);
-            rb.setEnabled(previous==null);
-        }
+        LinearLayout modeRow=new LinearLayout(ui.context());
+        modeRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView modeTitle=ui.label("Chế độ",14,true);
+        modeRow.addView(modeTitle,new LinearLayout.LayoutParams(0,-2,1));
+        android.widget.Spinner modes=new android.widget.Spinner(ui.context(),android.widget.Spinner.MODE_DROPDOWN);
+        String[] backendNames={"Root / LSPosed","Android · thử nghiệm","Shizuku · ADB"};
+        android.widget.ArrayAdapter<String> backendAdapter=new android.widget.ArrayAdapter<>(ui.context(),android.R.layout.simple_spinner_item,backendNames);
+        backendAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        modes.setAdapter(backendAdapter);
+        modes.setBackground(ui.rounded(ui.inset,14,false));
+        modes.setPadding(dp,0,dp/2,0);
+        modes.setPopupBackgroundDrawable(ui.rounded(ui.surface,16,true));
+        modes.setEnabled(previous==null);
         android.content.SharedPreferences backendPrefs=app.getSharedPreferences("javis_side_backend",Activity.MODE_PRIVATE);
-        modes.check(previous!=null?(StandardDisplay.active()?SideBackend.STANDARD:SideBackend.ROOT):
-            SideBackend.fromPreference(backendPrefs.getString("preferred_backend",null)));
-        modes.setOnCheckedChangeListener((group,mode)->{
-            if(previous==null&&SideBackend.valid(mode))
-                backendPrefs.edit().putString("preferred_backend",SideBackend.toPreference(mode)).apply();
+        int selectedBackend=previous!=null?(StandardDisplay.active()?1:0):
+            SideBackend.selection(SideBackend.fromPreference(backendPrefs.getString("preferred_backend",null)));
+        modes.setSelection(selectedBackend);
+        modeRow.addView(modes,new LinearLayout.LayoutParams(0,ui.dp(44),1.5f));
+        modes.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View item,int position,long id){
+                if(previous==null&&position>=0&&position<3){
+                    int backend=position==1?SideBackend.STANDARD:position==2?SideBackend.SHIZUKU:SideBackend.ROOT;
+                    backendPrefs.edit().putString("preferred_backend",SideBackend.toPreference(backend)).apply();
+                }
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
-        view.addView(modes,-1,-2);
+        view.addView(modeRow,-1,-2);
         TextView empty=ui.label("",14,false);
         empty.setPadding(dp,dp,dp,dp);
         empty.setText("Đang tải danh sách ứng dụng…");
@@ -177,7 +183,7 @@ final class SideLauncher {
                 .setView(view).setNegativeButton("Hủy",null)
                 .setNeutralButton("Kiểm tra bằng Javis", previous!=null ? null : (d,w)->{
                     Item check=new Item(new ComponentName(activity,StandardDisplayTestActivity.class),"Kiểm tra bằng Javis");
-                    if(shizuku.isChecked()) { ShizukuDisplayPanel.show(activity,host,check.component,check.name); return; }
+                    if(modes.getSelectedItemPosition()==2) { ShizukuDisplayPanel.show(activity,host,check.component,check.name); return; }
                     standard=true; launch(check,false);
                 }).show();
         ui.style(dialog);
@@ -196,22 +202,36 @@ final class SideLauncher {
                     public Item getItem(int i){return matches.get(i);}
                     public long getItemId(int i){return i;}
                     public View getView(int i,View recycled,ViewGroup parent){
-                        View row=recycled==null ? android.view.LayoutInflater.from(ui.context()).inflate(
-                                android.R.layout.simple_list_item_2,parent,false):recycled;
-                        TextView title=row.findViewById(android.R.id.text1);
-                        TextView desc=row.findViewById(android.R.id.text2);
-                        title.setTextColor(ui.text);desc.setTextColor(ui.muted);
-                        title.setSingleLine(true);
-                        desc.setSingleLine(true);
+                        LinearLayout rowBox;
+                        TextView title,desc;
+                        if(recycled instanceof LinearLayout && ((LinearLayout)recycled).getChildCount()==2){
+                            rowBox=(LinearLayout)recycled;
+                            LinearLayout labels=(LinearLayout)rowBox.getChildAt(0);
+                            title=(TextView)labels.getChildAt(0);desc=(TextView)labels.getChildAt(1);
+                        }else{
+                            rowBox=new LinearLayout(ui.context());
+                            rowBox.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                            rowBox.setPadding(dp,ui.dp(10),dp,ui.dp(10));
+                            android.graphics.drawable.RippleDrawable ripple=new android.graphics.drawable.RippleDrawable(
+                                    android.content.res.ColorStateList.valueOf(ui.dark?0x22ffffff:0x16000000),ui.rounded(ui.surface,14,false),null);
+                            rowBox.setBackground(ripple);
+                            LinearLayout labels=new LinearLayout(ui.context());labels.setOrientation(LinearLayout.VERTICAL);
+                            title=ui.label("",16,true);desc=ui.label("",12,false);
+                            title.setSingleLine(true);desc.setSingleLine(true);
+                            labels.addView(title);labels.addView(desc);
+                            rowBox.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+                            TextView arrow=ui.label("›",26,true);arrow.setGravity(android.view.Gravity.CENTER);
+                            rowBox.addView(arrow,new LinearLayout.LayoutParams(ui.dp(28),ui.dp(40)));
+                        }
                         title.setText(getItem(i).name);
                         desc.setText(getItem(i).component.getPackageName());
-                        return row;
+                        return rowBox;
                     }
                 };
                 empty.setText(all.isEmpty()?"Không tìm thấy ứng dụng trên máy.":"Không có kết quả.");
                 list.setAdapter(adapter);
-                list.setOnItemClickListener((p,v,i,id)->{ Item selected=matches.get(i);standard=noRoot.isChecked(); dialog.dismiss();
-                    if(shizuku.isChecked()){ ShizukuDisplayPanel.show(activity,host,selected.component,selected.name); return; }
+                list.setOnItemClickListener((p,v,i,id)->{ Item selected=matches.get(i);standard=modes.getSelectedItemPosition()==1; dialog.dismiss();
+                    if(modes.getSelectedItemPosition()==2){ ShizukuDisplayPanel.show(activity,host,selected.component,selected.name); return; }
                     launch(selected); });
                 search.setEnabled(true);
                 search.addTextChangedListener(new TextWatcher(){
@@ -220,7 +240,7 @@ final class SideLauncher {
                     public void afterTextChanged(Editable s) {
                         String q=key(s.toString());
                         matches.clear();
-                        for (Item item:all) if (item.search.contains(q)) matches.add(item);
+                        for (Item item:all) if (q.isEmpty() || item.search.contains(q)) matches.add(item);
                         adapter.notifyDataSetChanged();
                         list.setSelection(0);
                     }

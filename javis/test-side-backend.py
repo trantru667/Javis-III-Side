@@ -8,6 +8,7 @@ with tempfile.TemporaryDirectory() as t:
  p.write_text('''package vn.javis.iii;
 public class BackendTest{public static void main(String[] a){
  int n=0;
+ for(int i=0;i<3;i++){int mode=SideBackend.fromSelection(i);if(SideBackend.selection(mode)!=i)throw new AssertionError();n++;}
  for(int mode:new int[]{SideBackend.ROOT,SideBackend.STANDARD,SideBackend.SHIZUKU}){
  if(!SideBackend.valid(mode)||SideBackend.fromPreference(SideBackend.toPreference(mode))!=mode)throw new AssertionError();n+=2;}
  if(SideBackend.fromPreference(null)!=SideBackend.ROOT||SideBackend.fromPreference("wrong")!=SideBackend.ROOT||SideBackend.valid(-1))throw new AssertionError();n+=3;
