@@ -278,6 +278,7 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started local secondary display session with visible stop control" />
         </service>
         <activity android:name="vn.javis.iii.StandardDisplayTestActivity" android:exported="false" android:taskAffinity="vn.javis.iii.side.d.selftest" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name="vn.javis.iii.ShizukuLaunchActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="${applicationId}.shizuku.launch" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 
 </manifest>

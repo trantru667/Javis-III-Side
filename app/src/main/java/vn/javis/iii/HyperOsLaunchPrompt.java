@@ -51,26 +51,31 @@ final class HyperOsLaunchPrompt {
         }
         for(int i=0;i<node.getChildCount()&&out.count<160;i++)scan(node.getChild(i),out,width,height,depth+1);
     }
-    /** Read-only check for the exact launch question. No coordinates or input on display zero.
-     * Only known installed system packages are inspected; unrelated windows' text is never read.
-     */
     static final class Observation {
-        final int display,windows,systemWindows,window;
-        final String packageName;
-        Observation(int d,int n,int sys,int w,String p){display=d;windows=n;systemWindows=sys;window=w;packageName=p;}
-        boolean matched(){return packageName!=null;}
+        final int display,windows,systemWindows;
+        final HyperOsLaunchPrompt match;
+        Observation(int d,int n,int sys,HyperOsLaunchPrompt p){display=d;windows=n;systemWindows=sys;match=p;}
+        boolean matched(){return match!=null;}
+        HyperOsLaunchPrompt actionable(){return display>0&&matched()&&!match.actions.isEmpty()?match:null;}
         String description(){
-            if(matched())return "Display #"+display+" · "+packageName+" · cửa sổ #"+window;
-            return "Display #"+display+" · "+(windows<0?"không đọc được Trợ năng":windows+" cửa sổ, "+systemWindows+" cửa sổ hệ thống nhận biết được");
+            String prefix="Display #"+display+" · ";
+            if(matched())return prefix+match.packageName+" · cửa sổ #"+match.window;
+            if(windows==-1)return prefix+"Trợ năng Javis chưa kết nối";
+            if(windows==-2)return prefix+"Trợ năng chưa liệt kê màn hình này";
+            if(windows<0)return prefix+"lỗi đọc cửa sổ Trợ năng";
+            return prefix+windows+" cửa sổ, "+systemWindows+" cửa sổ hệ thống nhận biết được";
         }
     }
-    static Observation observe(Context ctx,AccessibilityService svc,int display,String targetName){
-        if(svc==null||display<0)return new Observation(display,-1,0,-1,null);
+    // A read-only match may have labels but no verified buttons. Never arm display zero.
+    static Observation observe(Context ctx,AccessibilityService svc,int display,String targetName,SideDisplayProfile profile){
+        if(svc==null||display<0)return new Observation(display,-1,0,null);
         try{
             List<AccessibilityWindowInfo> ws=svc.getWindowsOnAllDisplays().get(display);
-            if(ws==null)return new Observation(display,-1,0,-1,null);
+            if(ws==null)return new Observation(display,-2,0,null);
             String source=ctx.getApplicationInfo().loadLabel(ctx.getPackageManager()).toString();
-            int sys=0,window=-1,layer=Integer.MIN_VALUE;String matched=null;
+            boolean mapped=display>0&&profile!=null;
+            int sys=0;
+            HyperOsLaunchPrompt best=null;
             for(AccessibilityWindowInfo w:ws){
                 if(w.getDisplayId()!=display||(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION&&w.getType()!=AccessibilityWindowInfo.TYPE_SYSTEM))continue;
                 AccessibilityNodeInfo root=w.getRoot();
@@ -78,35 +83,15 @@ final class HyperOsLaunchPrompt {
                 String pkg=root.getPackageName().toString();
                 if(!system(ctx,pkg))continue;
                 sys++;
-                Scan scan=new Scan();scan(root,scan,0,0,0);
-                if((scan.labelMask&(1<<3))==0||(scan.labelMask&((1<<1)|(1<<2)))==0)continue;
-                if(!LaunchPromptPolicy.launchQuestion(scan.text.toString(),source,targetName))continue;
-                if(w.getLayer()>layer){window=w.getId();layer=w.getLayer();matched=pkg;}
+                Scan scan=new Scan();scan(root,scan,mapped?profile.width:0,mapped?profile.height:0,0);
+                if(!hasChoices(scan.labelMask)||!LaunchPromptPolicy.launchQuestion(scan.text.toString(),source,targetName))continue;
+                if(!mapped||!hasChoices(scan.mask))scan.rects.clear();
+                if(best==null||w.getLayer()>best.layer)best=new HyperOsLaunchPrompt(display,w.getId(),w.getLayer(),pkg,scan.rects);
             }
-            return new Observation(display,ws.size(),sys,window,matched);
-        }catch(RuntimeException unavailable){return new Observation(display,-1,0,-1,null);}
+            return new Observation(display,ws.size(),sys,best);
+        }catch(RuntimeException unavailable){return new Observation(display,-3,0,null);}
     }
-    static HyperOsLaunchPrompt find(Context ctx,AccessibilityService svc,int id,SideDisplayProfile profile,String targetName){
-        if(svc==null||id<=0)return null;
-        try{
-            List<AccessibilityWindowInfo> ws=svc.getWindowsOnAllDisplays().get(id);
-            if(ws==null)return null;
-            String source=ctx.getApplicationInfo().loadLabel(ctx.getPackageManager()).toString();
-            HyperOsLaunchPrompt best=null;
-            for(AccessibilityWindowInfo w:ws){
-                if(w.getDisplayId()!=id||(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION&&w.getType()!=AccessibilityWindowInfo.TYPE_SYSTEM))continue;
-                AccessibilityNodeInfo root=w.getRoot();
-                if(root==null||root.getPackageName()==null)continue;
-                String pkg=root.getPackageName().toString();
-                if(!system(ctx,pkg))continue;
-                Scan scan=new Scan();scan(root,scan,profile.width,profile.height,0);
-                if((scan.mask&(1<<3))==0||(scan.mask&((1<<1)|(1<<2)))==0)continue;
-                if(!LaunchPromptPolicy.launchQuestion(scan.text.toString(),source,targetName))continue;
-                if(best==null||w.getLayer()>best.layer)best=new HyperOsLaunchPrompt(id,w.getId(),w.getLayer(),pkg,scan.rects);
-            }
-            return best;
-        }catch(RuntimeException unavailable){return null;}
-    }
+    private static boolean hasChoices(int mask){return (mask&(1<<3))!=0&&(mask&((1<<1)|(1<<2)))!=0;}
     boolean hits(AccessibilityService svc,float x,float y){
         int ix=(int)x,iy=(int)y;
         boolean hit=false;for(Rect r:actions)if(r.contains(ix,iy)){hit=true;break;}

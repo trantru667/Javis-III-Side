@@ -42,6 +42,9 @@ assert f"versionName='{version}'" in badge and f"versionCode='{code}'" in badge
 manifest=dump(fork,'xmltree','AndroidManifest.xml')
 assert re.search(r'vn.javis.iii.GeminiPicker.*?android:exported.*?0x0',manifest,re.S)
 assert re.search(r'vn.javis.iii.StandardDisplayTestActivity.*?android:exported.*?0x0',manifest,re.S)
+launcher=next(a for a in manifest.split('E: activity (') if 'vn.javis.iii.ShizukuLaunchActivity' in a)
+assert 'vn.javis.iii.side.d.shizuku.launch' in launcher and b'Lvn/javis/iii/ShizukuLaunchActivity;' in second
+assert re.search(r'android:exported.*?0x0$',launcher,re.M) and re.search(r'android:excludeFromRecents.*?0xffffffff$',launcher,re.M)
 assert 'vn.javis.iii.JavisShizukuProvider' in manifest and 'vn.javis.iii.side.d.shizuku' in manifest and 'moe.shizuku.manager.permission.API_V23' in manifest
 assert 'android.permission.INTERACT_ACROSS_USERS_FULL' in manifest
 assert b'Lvn/javis/iii/ShizukuDisplayService;' in second and b'Lrikka/shizuku/Shizuku;' in second

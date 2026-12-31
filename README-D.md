@@ -1,4 +1,4 @@
-# Javis III Side 4.2.16-D — Experimental branch
+# Javis III Side 4.2.17-D — Experimental branch
 
 Base: the published 4.2.8 Side source. This branch does not rewrite `main`, and its CI never creates main release tags. Increment the patch number with the `-D` suffix for subsequent D trials. App ID `vn.javis.iii.side.d` allows a separate installation; use a consistent D signing key for updates. CI's temporary test key is **not** an update key.
 
@@ -72,3 +72,12 @@ APK từ CI dùng khóa tạm. Chỉ cài cập nhật lên bản D cũ khi ch�
 | `VIRTUAL_LAUNCH_BLOCKED` | Xem `canvas_reason`. Đường Root / LSPosed đã dừng trước khi mở trên màn chính. Kiểm tra chế độ đã chọn trong bản cài này. |
 
 Chế độ Shizuku từ chối yêu cầu `main`. Trên đường Root / LSPosed, lệnh `virtual` không tự chuyển về màn chính. Với `auto`, Javis dừng khi thiếu backend hoặc khi mở màn ảo thất bại. Chế độ này vẫn cho phép các trường hợp chủ động dùng màn chính như tắt màn ảo, gói chỉ hỗ trợ màn chính hoặc ứng dụng đã ở trước mặt người dùng.
+
+## 4.2.17-D · Kiểm tra popup HyperOS
+
+1. Chọn **Shizuku · ADB không root → Kiểm tra bằng Javis → Kết nối & kiểm tra**. Nếu có hình nhưng thiếu cửa sổ, bấm **Đọc lại cửa sổ**. Nút này chỉ làm mới dữ liệu Trợ năng. Chạm **Chạm thử**, kiểm tra số đếm tăng rồi đóng phiên.
+2. Mở Gemini trong cùng chat. Javis giữ bảng trên màn chính và tạo một cửa sổ riêng trên màn ảo. Nếu sau 6 giây Trợ năng chưa xác nhận được cửa sổ Javis trên đúng màn đó, Javis dừng trước khi gửi lệnh mở Gemini.
+3. Nếu HyperOS hỏi trên màn ảo, bấm **Xử lý popup quyền** rồi tự chạm lựa chọn trong 20 giây. Nếu câu hỏi xuất hiện trên điện thoại, tự xử lý trực tiếp. Agent không chọn quyền. Khi chưa xác minh được nút, Javis giữ khóa cảm ứng.
+4. Kiểm tra màn chính có còn ở Javis, cửa sổ Gemini có được xác nhận và số lần mở có đúng một lần. Ẩn rồi hiện lại bảng để kiểm tra trạng thái hiện tại. Đóng phiên để giải phóng màn ảo.
+
+`SHIZUKU_WINDOWS_UNAVAILABLE` báo thiếu dữ liệu cửa sổ. `SHIZUKU_USER_ACTION_REQUIRED` báo đã nhận diện câu hỏi của hệ thống. Không gửi lại lệnh mở khi còn popup. Cần kiểm chứng vị trí popup và thao tác chạm trên ROM của máy thật.

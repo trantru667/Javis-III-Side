@@ -47,7 +47,7 @@ for marker in ['profilePrefs.edit().putString','a.geometry.width,a.geometry.heig
                'targetAt(svc,point[0],point[1],null)','setLaunchDisplayId(id)']:
  assert marker in panel,marker
 assert 'FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP' in prompt
-assert 'getWindowsOnAllDisplays().get(id)' in prompt
+assert 'getWindowsOnAllDisplays().get(display)' in prompt
 assert 'getLayer()>layer' in prompt
 for bad in ['performAction(', 'Runtime.getRuntime','ProcessBuilder','appops set','pm grant']:
  assert bad not in prompt+panel,bad

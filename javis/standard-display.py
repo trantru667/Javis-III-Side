@@ -27,6 +27,9 @@ from pathlib import Path
 p=Path('decoded/AndroidManifest.xml')
 replace(p,'</application>','    <activity android:name="vn.javis.iii.StandardDisplayTestActivity" android:exported="false" android:taskAffinity="vn.javis.iii.side.d.selftest" android:theme="@android:style/Theme.Material.Light.NoActionBar" />\n    </application>')
 
+# Isolate the source task of an OEM launch confirmation from the chat on display 0.
+replace(p,'</application>','    <activity android:name="vn.javis.iii.ShizukuLaunchActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="vn.javis.iii.side.d.shizuku.launch" android:theme="@android:style/Theme.Material.Light.NoActionBar" />\n    </application>')
+
 # Add the official Shizuku provider protected by the platform permission.
 manifest=p.read_text()
 assert '</application>' in manifest and 'API_V23' not in manifest

@@ -145,13 +145,21 @@ public final class ShizukuAgentBridge {
             if(cancelled.get()||!who.equals(FloatSession.currentChat()))return error("SHIZUKU_CANCELLED","Đã dừng chờ kết nối.");
             String result=onMain(cancelled,()->{
                 ShizukuDisplayPanel p=owned(who);
-                if(p==null||!requestedPackage.equals(p.agentPackage())||!p.agentPending())
+                if(p==null||!requestedPackage.equals(p.agentPackage()))
                     return error("SHIZUKU_LAUNCH_UNCONFIRMED","Phiên bị đóng hoặc Android chưa xác nhận ứng dụng. Kiểm tra trạng thái trong bảng Shizuku.");
+                if(!p.agentPending()){
+                    if("SHIZUKU_WINDOWS_UNAVAILABLE".equals(p.launchIssue()))
+                        return error("SHIZUKU_WINDOWS_UNAVAILABLE","Trợ năng chưa xác nhận cửa sổ Javis trên màn ảo. Chưa gửi lệnh mở ứng dụng. Kiểm tra bảng Shizuku.");
+                    return error("SHIZUKU_LAUNCH_UNCONFIRMED","Kết nối đã dừng. Kiểm tra trạng thái trong bảng Shizuku.");
+                }
                 JSONObject ready=p.agentStatus(who);
                 if(ready!=null)return ready.put("tool","launch_app").put("canvas_reason","shizuku_backend_selected").toString();
                 if(SystemClock.uptimeMillis()<deadline)return null;
                 int display=p.agentLaunchDisplay();
                 if(display<=0)return error("SHIZUKU_CONFIRMATION_REQUIRED","Chờ người dùng xác nhận kết nối và quyền Agent trong bảng Shizuku. Không tự thử lại.");
+                String issue=p.launchIssue();
+                if("SHIZUKU_USER_ACTION_REQUIRED".equals(issue))return error(issue,"HyperOS đang chờ người dùng chọn quyền. Mở bảng Shizuku để xem vị trí popup. Không tự bấm hoặc mở lại.",display);
+                if("SHIZUKU_WINDOWS_UNAVAILABLE".equals(issue))return error(issue,"Trợ năng chưa thấy cửa sổ màn ảo. Bấm Đọc lại cửa sổ trong bảng Shizuku. Không mở lại ứng dụng.",display);
                 return error("SHIZUKU_LAUNCH_UNCONFIRMED","Đã có màn ảo nhưng chưa xác nhận được cửa sổ cho Agent. Kiểm tra Trợ năng, thông báo giữ phiên và popup HyperOS. Không mở lại trên màn chính.",display);
             });
             if(result!=null)return result;
