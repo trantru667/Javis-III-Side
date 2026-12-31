@@ -121,6 +121,15 @@ public class PilotTest {
         test(!GeminiRules.freshFile(35,36,100,100,null,name));
         test(!GeminiRules.matches("",""));test(!GeminiRules.matches(null,prompt));
         test(GeminiRules.isGemini(7,7,g,true));test(!GeminiRules.isGemini(7,8,g,true));
+        test(GeminiRules.hostedWindow(p,7,7,g,"Gemini"));
+        test(GeminiRules.hostedWindow(p,7,7,g,"Google Gemini"));
+        test(!GeminiRules.hostedWindow(p,7,7,g,"Google"));
+        test(!GeminiRules.hostedWindow(p,7,7,g,"Gemini - Search"));
+        test(!GeminiRules.hostedWindow(p,7,7,g,null));
+        test(!GeminiRules.hostedWindow(p,7,7,"other","Gemini"));
+        test(!GeminiRules.hostedWindow("other",7,7,g,"Gemini"));
+        test(!GeminiRules.hostedWindow(p,0,0,g,"Gemini"));
+        test(!GeminiRules.hostedWindow(p,7,0,g,"Gemini"));
         test(share.clicks==0);test(!GeminiRules.prompt("ABC","auto").contains("auto"));
         System.out.println("PASS: "+n+" simulated checks");
     }

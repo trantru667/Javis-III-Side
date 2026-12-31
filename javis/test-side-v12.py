@@ -44,7 +44,7 @@ panel=(src/'ShizukuDisplayPanel.java').read_text()
 prompt=(src/'HyperOsLaunchPrompt.java').read_text()
 for marker in ['profilePrefs.edit().putString','a.geometry.width,a.geometry.height','profile.map(x,y','geometryMatches()',
                'promptPermit=null','p.hits(svc,point[0],point[1])','ACTION_APPLICATION_DETAILS_SETTINGS','ACTION_MANAGE_APPLICATIONS_SETTINGS',
-               'targetAt(svc,point[0],point[1],-1)','setLaunchDisplayId(id)']:
+               'targetAt(svc,point[0],point[1],null)','setLaunchDisplayId(id)']:
  assert marker in panel,marker
 assert 'FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP' in prompt
 assert 'getWindowsOnAllDisplays().get(id)' in prompt

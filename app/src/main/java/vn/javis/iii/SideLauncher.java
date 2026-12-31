@@ -157,7 +157,7 @@ final class SideLauncher {
             rb.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));modes.addView(rb);
             rb.setEnabled(previous==null);
         }
-        android.content.SharedPreferences backendPrefs=activity.getSharedPreferences("javis_side_backend",Activity.MODE_PRIVATE);
+        android.content.SharedPreferences backendPrefs=app.getSharedPreferences("javis_side_backend",Activity.MODE_PRIVATE);
         modes.check(previous!=null?(StandardDisplay.active()?SideBackend.STANDARD:SideBackend.ROOT):
             SideBackend.fromPreference(backendPrefs.getString("preferred_backend",null)));
         modes.setOnCheckedChangeListener((group,mode)->{

@@ -14,11 +14,11 @@ final class ShizukuAgentSnapshot {
     static final class Node {
         final int index,window;
         final Rect bounds;
-        final String label,kind;
+        final String label,kind,host;
         final boolean clickable;
-        Node(int i,int w,Rect b,String l,String k,boolean c){index=i;window=w;bounds=b;label=l;kind=k;clickable=c;}
+        Node(int i,int w,Rect b,String l,String k,boolean c,String host){index=i;window=w;bounds=b;label=l;kind=k;clickable=c;this.host=host;}
         int x(){return bounds.centerX();} int y(){return bounds.centerY();}
-        boolean same(Node n){return clickable&&n.clickable&&window==n.window&&bounds.equals(n.bounds)&&label.equals(n.label)&&kind.equals(n.kind);}
+        boolean same(Node n){return clickable&&n.clickable&&window==n.window&&host.equals(n.host)&&bounds.equals(n.bounds)&&label.equals(n.label)&&kind.equals(n.kind);}
         JSONObject json() throws JSONException{return new JSONObject().put("index",index).put("label",label).put("text",label)
             .put("class_name",kind).put("clickable",clickable).put("bounds",new JSONArray().put(bounds.left).put(bounds.top).put(bounds.right).put(bounds.bottom))
             .put("center_x",x()).put("center_y",y());}
@@ -62,6 +62,14 @@ final class ShizukuAgentSnapshot {
             return best;
         }
     }
+    static boolean matchesTarget(String target,int id,AccessibilityWindowInfo window,AccessibilityNodeInfo root){
+        if(id<=0||window.getDisplayId()!=id||window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||
+                root==null||!root.isVisibleToUser()||root.getPackageName()==null)return false;
+        if(target.contentEquals(root.getPackageName()))return true;
+        // Only the system window title is evidence. A search result containing "Gemini" is not.
+        return GeminiRules.APP.equals(target)&&GeminiRules.hostedWindow(target,id,window.getDisplayId(),
+            root.getPackageName().toString(),window.getTitle());
+    }
     static Snapshot read(AccessibilityService svc,int id,String target,int w,int h,BooleanSupplier allowed){
         if(svc==null||id<=0||target==null||!allowed.getAsBoolean())return null;
         try{
@@ -74,7 +82,7 @@ final class ShizukuAgentSnapshot {
             }
             if(top==null)return null;
             AccessibilityNodeInfo root=top.getRoot();
-            if(root==null||!target.contentEquals(root.getPackageName())||!root.isVisibleToUser())return null;
+            if(!matchesTarget(target,id,top,root))return null;
             Rect base=new Rect();top.getBoundsInScreen(base);
             ArrayList<Rect> occluders=new ArrayList<>();
             for(AccessibilityWindowInfo window:windows){
@@ -86,7 +94,7 @@ final class ShizukuAgentSnapshot {
                     occluders.add(r);
                 }
             }
-            Snapshot result=new Snapshot();scan(root,result,target,top.getId(),w,h,0,allowed);
+            Snapshot result=new Snapshot();scan(root,result,root.getPackageName().toString(),top.getId(),w,h,0,allowed);
             if(!allowed.getAsBoolean())return null;
             result.nodes.removeIf(n->{for(Rect r:occluders)if(r.contains(n.x(),n.y()))return true;return false;});
             return result;
@@ -103,7 +111,7 @@ final class ShizukuAgentSnapshot {
         String kind=clean(n.getClassName());Rect r=new Rect();n.getBoundsInScreen(r);
         boolean can=n.isClickable()&&n.isEnabled()&&!label.isEmpty()&&r.width()>0&&r.height()>0;
         if((can||!label.isEmpty())&&r.left>=0&&r.top>=0&&r.right<=w&&r.bottom<=h&&r.width()>0&&r.height()>0){
-            out.nodes.add(new Node(out.nodes.size(),win,r,label,kind,can));
+            out.nodes.add(new Node(out.nodes.size(),win,r,label,kind,can,target));
         }
         for(int i=0;i<n.getChildCount()&&out.nodes.size()<60&&out.visited<180&&allowed.getAsBoolean();i++)
             scan(n.getChild(i),out,target,win,w,h,depth+1,allowed);

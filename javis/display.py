@@ -27,6 +27,27 @@ for name,owner,tmp,call in [
     return-object {tmp}
     :javis_{name}
     '''+a)
+# An explicit main launch has its own reason even without a virtual backend.
+a='.method public static b(ZZLa51;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lx41;\n    .locals 2'
+replace(sm/'c51.smali',a,a+'\n    sget-object v0, La51;->i:La51;\n    if-eq p2, v0, :cond_1')
+# Preserve the parsed display before v7 is reused. The JSON argument in p1 is dead.
+a='iget-object v6, v5, Lx41;->a:Ly41;'
+replace(x,a,'invoke-virtual {v7}, Ljava/lang/Enum;->name()Ljava/lang/String;\n    move-result-object p1\n    '+a)
+# Check both physical starts after cancellation and before clearing the active display.
+for label,plan,tmp,request in [
+    ('1d','v5','v4','move-object/from16 v4, p1'),
+    ('12','v9','v5','const-string v5, "AUTO"')]:
+    start=x.read_text().index(':cond_'+label+'\n    iget-object v0, v1, Lx00;->g:Ljava/lang/Object;')
+    before=x.read_text()[start:].split('iget-object v0, v1, Lx00;->f:Lq03;',1)[0]
+    assert len(before)<400 and 'invoke-virtual {v0}, Lx6;->a()Ljava/lang/Object;' in before
+    replace(x,before,before+f'''{request}
+    iget-object v0, {plan}, Lx41;->b:Ljava/lang/String;
+    invoke-static {{{tmp},v0}}, Lvn/javis/iii/StagePolicy;->mainLaunchBlock(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :javis_main_allowed
+    return-object v0
+    :javis_main_allowed
+    ''')
 a='sget-wide v6, Lgv7;->l:J'
 replace(sm/'dv7.smali',a,'invoke-static {v4,v5}, '+session+'->previewInterval(J)J\n    move-result-wide v4\n    '+a)
 pin='Lvn/javis/iii/DisplayPin;'

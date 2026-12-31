@@ -19,11 +19,16 @@ public final class ShizukuAgentBridge {
     static boolean selected(Context c){
         return c!=null&&SideBackend.fromPreference(c.getSharedPreferences("javis_side_backend",0).getString("preferred_backend",null))==SideBackend.SHIZUKU;
     }
-    private static String error(String code,String message){
-        try{return new JSONObject().put("ok",false).put("code",code).put("canvas","virtual").put("backend","shizuku_adb").put("message",message).toString();}
+    private static String error(String code,String message){return error(code,message,-1);}
+    private static String error(String code,String message,int display){
+        try{
+            JSONObject out=new JSONObject().put("ok",false).put("code",code).put("canvas","virtual").put("backend","shizuku_adb")
+                .put("main_fallback",false).put("message",message);
+            if(display>0)out.put("tool","launch_app").put("launch_status","unconfirmed").put("display_id",display);
+            return out.toString();
+        }
         catch(JSONException impossible){return "{\"ok\":false,\"code\":\"SHIZUKU_ERROR\"}";}
     }
-    private static String waitUser(){return error("SHIZUKU_CONFIRMATION_REQUIRED","Hãy chờ người dùng kết nối/đồng ý trong bảng Shizuku. Không mở app trên màn chính, không lặp lệnh.");}
     private static <T>T onMain(AtomicBoolean cancelled,Callable<T> work) throws Exception{
         if(cancelled.get())throw new CancellationException();
         if(Looper.myLooper()==Looper.getMainLooper())return work.call();
@@ -37,19 +42,20 @@ public final class ShizukuAgentBridge {
         if(p==null||!("tap".equals(tool)||"tap_element".equals(tool)))return nativeGeneration;
         return p.agentGeneration(tools);
     }
-    public static String route(Object tools,String tool,JSONObject args,AtomicBoolean cancelled,Long generation){
+    public static String route(Context context,Object tools,String tool,JSONObject args,AtomicBoolean cancelled,Long generation){
         if("release_gui".equals(tool)){
             ShizukuDisplayPanel p=ShizukuDisplayPanel.session();
             if(p!=null)p.releaseAgent(tools);
             return null; // The original executor owns and releases the shared GUI lock.
         }
-        if(!ShizukuAgentPolicy.intercept(selected(FloatSession.app),ShizukuDisplayPanel.active(),tool))return null;
+        // An executor can run before FloatSession has attached to a chat.
+        if(!ShizukuAgentPolicy.intercept(selected(context),ShizukuDisplayPanel.active(),tool))return null;
         final String who=chats.get(tools);
         if(!ShizukuAgentPolicy.validOwner(who,FloatSession.currentChat(),null))return error("SHIZUKU_CHAT_REQUIRED","Mở đúng chat Javis đang chạy trên màn chính. Phiên khác không được dùng display.");
         if(cancelled==null||cancelled.get())return error("SHIZUKU_CANCELLED","Tác vụ đã dừng.");
         if(Looper.myLooper()==Looper.getMainLooper())return error("SHIZUKU_WORKER_REQUIRED","Không chặn luồng giao diện.");
         try{
-            if("launch_app".equals(tool))return launch(who,args,cancelled);
+            if("launch_app".equals(tool))return launch(context,who,args,cancelled);
             if("get_current_context".equals(tool)){
                 JSONObject status=onMain(cancelled,()->{
                     ShizukuDisplayPanel p=owned(who);return p==null?null:p.agentStatus(who);
@@ -113,9 +119,9 @@ public final class ShizukuAgentBridge {
             return new Target(component,pm.getApplicationLabel(ai.applicationInfo).toString());
         }catch(PackageManager.NameNotFoundException absent){return null;}
     }
-    private static String launch(String who,JSONObject args,AtomicBoolean cancelled)throws Exception{
+    private static String launch(Context c,String who,JSONObject args,AtomicBoolean cancelled)throws Exception{
         if(!ShizukuAgentPolicy.acceptsDisplay(args.optString("display","auto")))return error("SHIZUKU_MAIN_DISABLED","Bạn đã chọn Shizuku. Chọn backend khác trong giao diện nếu muốn dùng màn chính.");
-        Context c=FloatSession.app;FloatSession.Host h=FloatSession.touchHost();
+        FloatSession.Host h=FloatSession.touchHost();
         if(c==null||h==null||!h.enabled())return error("SHIZUKU_DISABLED","Bật Màn hình ảo chạy nền trong Javis.");
         Target target=resolve(c,args);if(target==null)return error("SHIZUKU_APP_NOT_FOUND","Chỉ định đúng package hoặc tên app duy nhất trong danh sách.");
         String requestedPackage=target.component.getPackageName();
@@ -135,18 +141,21 @@ public final class ShizukuAgentBridge {
         if("foreground".equals(state))return error("SHIZUKU_FOREGROUND_REQUIRED","Mở Javis và tạo phiên Shizuku từ thanh bên; bật Cho Agent, rồi gửi lại yêu cầu.");
         if("busy".equals(state)||"other".equals(state))return error("SHIZUKU_SESSION_BUSY","Phiên khác/app khác đang giữ display. Người dùng cần đóng phiên trước khi đổi app.");
         long deadline=SystemClock.uptimeMillis()+25000;
-        do{
+        while(true){
             if(cancelled.get()||!who.equals(FloatSession.currentChat()))return error("SHIZUKU_CANCELLED","Đã dừng chờ kết nối.");
             String result=onMain(cancelled,()->{
                 ShizukuDisplayPanel p=owned(who);
                 if(p==null||!requestedPackage.equals(p.agentPackage())||!p.agentPending())
                     return error("SHIZUKU_LAUNCH_UNCONFIRMED","Phiên bị đóng hoặc Android chưa xác nhận ứng dụng. Kiểm tra trạng thái trong bảng Shizuku.");
                 JSONObject ready=p.agentStatus(who);
-                return ready==null?null:ready.put("tool","launch_app").put("canvas_reason","shizuku_backend_selected").toString();
+                if(ready!=null)return ready.put("tool","launch_app").put("canvas_reason","shizuku_backend_selected").toString();
+                if(SystemClock.uptimeMillis()<deadline)return null;
+                int display=p.agentLaunchDisplay();
+                if(display<=0)return error("SHIZUKU_CONFIRMATION_REQUIRED","Chờ người dùng xác nhận kết nối và quyền Agent trong bảng Shizuku. Không tự thử lại.");
+                return error("SHIZUKU_LAUNCH_UNCONFIRMED","Đã có màn ảo nhưng chưa xác nhận được cửa sổ cho Agent. Kiểm tra Trợ năng, thông báo giữ phiên và popup HyperOS. Không mở lại trên màn chính.",display);
             });
             if(result!=null)return result;
             Thread.sleep(300);
-        }while(SystemClock.uptimeMillis()<deadline);
-        return waitUser();
+        }
     }
 }

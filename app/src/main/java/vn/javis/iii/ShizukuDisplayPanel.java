@@ -137,7 +137,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         try{orientation=app.getPackageManager().getActivityInfo(c,0).screenOrientation;}catch(PackageManager.NameNotFoundException ignored){}
         profile=SideDisplayProfile.choose(profilePrefs.getString(c.flattenToString(),null),orientation);
         args=new Shizuku.UserServiceArgs(new ComponentName(a,ShizukuDisplayService.class))
-            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123016);
+            .tag("javis-side-display-d").processNameSuffix("side_display").daemon(false).version(2026123101);
     }
     private boolean current(Attempt a){return !closed&&!stopping&&attempt==a;}
     private void open(Activity a){
@@ -198,7 +198,9 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             }
         });
         if(!component.getPackageName().equals(app.getPackageName())){
-            agentSwitch=new CheckBox(ui.context());agentSwitch.setText("Cho Agent đọc nội dung và chạm trong ứng dụng này");
+            agentSwitch=new CheckBox(ui.context());agentSwitch.setText(GeminiRules.APP.equals(agentPackage())?
+                "Cho Agent đọc và chạm trong Gemini, kể cả cửa sổ Gemini do ứng dụng Google hiển thị":
+                "Cho Agent đọc nội dung và chạm trong ứng dụng này");
             agentSwitch.setTextColor(ui.text);agentSwitch.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));
             agentSwitch.setChecked(agentConsent);agentSwitch.setOnCheckedChangeListener((v,selected)->{
                 agentConsent=selected;invalidateAgent();
@@ -374,7 +376,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             for(AccessibilityWindowInfo win:windows){
                 if(win.getDisplayId()!=id||win.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
                 AccessibilityNodeInfo root=win.getRoot();
-                return root!=null&&component.getPackageName().contentEquals(root.getPackageName())&&root.isVisibleToUser();
+                return ShizukuAgentSnapshot.matchesTarget(agentPackage(),id,win,root);
             }
         }catch(RuntimeException ignored){}
         return false;
@@ -393,7 +395,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
         if(!visible||!geometryMatches())return null;
         return HyperOsLaunchPrompt.find(app,host.inputService(),id,profile,name);
     }
-    private boolean targetAt(AccessibilityService svc,float x,float y,int window){
+    private boolean targetAt(AccessibilityService svc,float x,float y,ShizukuAgentSnapshot.Node selected){
         try{
             List<AccessibilityWindowInfo> ws=svc.getWindowsOnAllDisplays().get(id);if(ws==null)return false;
             AccessibilityWindowInfo top=null;
@@ -402,9 +404,10 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
                 Rect r=new Rect();w.getBoundsInScreen(r);
                 if(r.contains((int)x,(int)y)&&(top==null||w.getLayer()>top.getLayer()))top=w;
             }
-            if(top==null||top.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||(window>=0&&top.getId()!=window))return false;
+            if(top==null||top.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||(selected!=null&&top.getId()!=selected.window))return false;
             AccessibilityNodeInfo root=top.getRoot();
-            return root!=null&&root.isVisibleToUser()&&component.getPackageName().contentEquals(root.getPackageName());
+            return ShizukuAgentSnapshot.matchesTarget(agentPackage(),id,top,root)&&
+                (selected==null||selected.host.contentEquals(root.getPackageName()));
         }catch(RuntimeException e){return false;}
     }
     private void permissionOptions(){
@@ -480,7 +483,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
                 promptPermit=null;
             }else{
                 promptPermit=null;
-                if(!verified||!targetVisible()||!targetAt(svc,point[0],point[1],-1)){
+                if(!verified||!targetVisible()||!targetAt(svc,point[0],point[1],null)){
                     inputFault="INPUT_NOT_CONFIRMED · Chưa xác nhận cửa sổ tại điểm chạm.";refreshUi();return;
                 }
             }
@@ -499,6 +502,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     String agentChat(){return chat;}
     String agentPackage(){return component.getPackageName();}
     boolean agentPending(){return !closed&&fault==null&&(attempt!=null||waiting||dialog!=null);}
+    int agentLaunchDisplay(){return agentConsent&&attempt!=null&&!closed&&id>0?id:-1;}
     private void invalidateAgent(){agentSnapshot=null;reading=null;}
     Long agentGeneration(Object tools){
         ShizukuAgentSnapshot.Snapshot s=agentSnapshot;
@@ -518,7 +522,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
     }
     JSONObject agentStatus(String who){
         if(!agentReady(who))return null;
-        try{return new JSONObject().put("ok",true).put("canvas","virtual").put("backend","shizuku_adb")
+        try{return new JSONObject().put("ok",true).put("canvas","virtual").put("backend","shizuku_adb").put("main_fallback",false)
             .put("display_id",id).put("launch_status","window_observed").put("app_name",name).put("package_name",agentPackage())
             .put("width",profile.width).put("height",profile.height);}
         catch(JSONException e){return null;}
@@ -575,7 +579,7 @@ final class ShizukuDisplayPanel implements Application.ActivityLifecycleCallback
             return info;
         }
         boolean tap(ShizukuAgentSnapshot.Snapshot fresh,CompletableFuture<String> outcome){
-            if(!finish()||fresh==null||!fresh.same(selected)||!agentReady(who)||!targetAt(svc,selected.x(),selected.y(),selected.window))return false;
+            if(!finish()||fresh==null||!fresh.same(selected)||!agentReady(who)||!targetAt(svc,selected.x(),selected.y(),selected))return false;
             if(cancelled.get()||outcome.isDone()||SystemClock.uptimeMillis()>=deadline||SystemClock.uptimeMillis()-snapshotAt>20000)return false;
             final int clicked=id;
             Path path=new Path();path.moveTo(selected.x(),selected.y());

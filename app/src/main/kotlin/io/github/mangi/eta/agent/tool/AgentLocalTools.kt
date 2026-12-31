@@ -293,7 +293,7 @@ internal class AgentLocalTools(
                     )
                 }
             }
-            val routed = ShizukuAgentBridge.route(this, effectiveName, args, closed, guiGeneration)
+            val routed = ShizukuAgentBridge.route(context, this, effectiveName, args, closed, guiGeneration)
                 ?: vn.javis.iii.ScreenLink.before(this, guiTools, activeDisplayId, effectiveName)
             if (routed != null) {
                 guiTools.clearObservation()

@@ -18,6 +18,11 @@ public final class GeminiRules {
     static boolean isGemini(int display, int windowDisplay, String pkg, boolean branded) {
         return display > 0 && windowDisplay == display && (APP.equals(pkg) || GOOGLE.equals(pkg) && branded);
     }
+    static boolean hostedWindow(String target,int display,int windowDisplay,String pkg,CharSequence title) {
+        if (!APP.equals(target) || !GOOGLE.equals(pkg) || title==null) return false;
+        String label=title.toString().trim();
+        return isGemini(display,windowDisplay,pkg,"Gemini".equalsIgnoreCase(label)||"Google Gemini".equalsIgnoreCase(label));
+    }
     static boolean sendLabel(String s) {
         return clean(s).matches("send|send message|send prompt|submit prompt|gui|gui tin nhan|gui loi nhac|gui cau lenh");
     }

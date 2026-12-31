@@ -25,7 +25,7 @@ public class V14Test {
  n=0;
  Object owner=new Object();
  ShizukuAgentSnapshot.Snapshot s=new ShizukuAgentSnapshot.Snapshot();
- ShizukuAgentSnapshot.Node button=new ShizukuAgentSnapshot.Node(0,12,new Rect(1279,719,1280,720),"App","Button",true);
+ ShizukuAgentSnapshot.Node button=new ShizukuAgentSnapshot.Node(0,12,new Rect(1279,719,1280,720),"App","Button",true,"pkg");
  s.nodes.add(button);
  JSONObject info=s.publish(new JSONObject(),owner,21L);
  String id=info.optString("observation_id","");
@@ -42,8 +42,9 @@ public class V14Test {
  c(s.select("tap",point.put("coordinate_space","screenshot"),1280,720)==null);
  point.put("coordinate_space","normalized").put("x",999).put("y",999);
  c(s.select("tap",point,1280,720)==button);c(s.select("tap",point.put("x",1000),1280,720)==null);
- c(!s.same(new ShizukuAgentSnapshot.Node(0,13,button.bounds,"App","Button",true)));
- c(!s.same(new ShizukuAgentSnapshot.Node(0,12,button.bounds,"Changed","Button",true)));
+ c(!s.same(new ShizukuAgentSnapshot.Node(0,13,button.bounds,"App","Button",true,"pkg")));
+ c(!s.same(new ShizukuAgentSnapshot.Node(0,12,button.bounds,"Changed","Button",true,"pkg")));
+ c(!s.same(new ShizukuAgentSnapshot.Node(0,12,button.bounds,"App","Button",true,"other")));
  System.out.println("PASS: "+n+" Shizuku generation, observation ID, window and coordinate checks");
  }}
  ''')
@@ -69,7 +70,7 @@ public class V14Test {
  compiler=(['java','-jar',os.environ['ECJ_JAR'],'-1.8','-proc:none','-bootclasspath',
             sdk+os.pathsep+os.environ['BUILD_TOOLS']+'/core-lambda-stubs.jar']
            if os.getenv('ECJ_JAR') else ['javac','-cp',sdk])
- subprocess.run(compiler+['-encoding','UTF-8','-d',t,*Path(t).glob('*.java'),src/'ShizukuAgentPolicy.java',src/'ShizukuAgentSnapshot.java'],check=True)
+ subprocess.run(compiler+['-encoding','UTF-8','-d',t,*Path(t).glob('*.java'),src/'ShizukuAgentPolicy.java',src/'ShizukuAgentSnapshot.java',src/'GeminiRules.java'],check=True)
  subprocess.run(['java','-cp',t+os.pathsep+sdk,'vn.javis.iii.V14Test'],check=True)
 panel=(src/'ShizukuDisplayPanel.java').read_text()
 bridge=(src/'ShizukuAgentBridge.java').read_text()
@@ -78,7 +79,7 @@ fl=(src/'FloatSession.java').read_text()
 patch=(root/'javis/shizuku-agent.py').read_text()
 assert 'ShizukuAgentBridge.bind(tools,chat)' in fl
 assert 'if(ShizukuAgentBridge.selected(app)||ShizukuDisplayPanel.active())return 0' in fl
-assert 'ShizukuAgentPolicy.intercept(selected(FloatSession.app),ShizukuDisplayPanel.active(),tool)' in bridge
+assert 'ShizukuAgentPolicy.intercept(selected(context),ShizukuDisplayPanel.active(),tool)' in bridge
 assert 'if(!ShizukuAgentPolicy.acceptsDisplay' in bridge and 'ShizukuDisplayPanel.checked()' in bridge
 assert 'ShizukuDisplayPanel.showAgent' in bridge and 'h.token()!=null' in bridge
 assert 'who.equals(FloatSession.currentChat())' in bridge and 'who.equals(p.agentChat())' in bridge
@@ -90,20 +91,24 @@ assert '!previous.owns(tools)' in panel and 'SystemClock.uptimeMillis()-snapshot
 assert 'previous.generationFor(tools),generation' in panel and 'reading==this' in panel
 assert 'read.scan()' in bridge and 'onMain(cancelled,()->read.tap(' in bridge
 assert 'pendingTap!=outcome' in panel and 'SystemClock.uptimeMillis()>=deadline' in panel
-assert 'fresh.same(selected)' in panel and 'targetAt(svc,selected.x(),selected.y(),selected.window)' in panel
-assert 'manualTouch=true;invalidateAgent()' in panel and 'top.getId()!=window' in panel
+assert 'fresh.same(selected)' in panel and 'targetAt(svc,selected.x(),selected.y(),selected)' in panel
+assert 'manualTouch=true;invalidateAgent()' in panel and 'top.getId()!=selected.window' in panel
+assert 'selected.host.contentEquals(root.getPackageName())' in panel
+assert panel.count('ShizukuAgentSnapshot.matchesTarget(')==2 and 'if(!matchesTarget(target,id,top,root))' in snap
 assert 'setDisplayId(clicked)' in panel and 'setDisplayId(Display.DEFAULT_DISPLAY)' not in panel
 assert 'n.isPassword()||n.isEditable()' in snap and 'getWindowsOnAllDisplays().get(id)' in snap
 assert 'id<=0' in snap and 'target.contentEquals(root.getPackageName())' in snap
 assert 'cancelled.get()' in bridge and 'cancelled.get()' in panel
 assert 'SHIZUKU_TOOL_UNSUPPORTED' in bridge and 'SHIZUKU_MAIN_DISABLED' in bridge
-assert 'route(Ljava/lang/Object;Ljava/lang/String;Lorg/json/JSONObject;Ljava/util/concurrent/atomic/AtomicBoolean;Ljava/lang/Long;)' in patch
-assert 'invoke-static {v0,v13,v11,v8,v2}' in patch and '->observationGeneration(' in patch
+assert 'route(Landroid/content/Context;Ljava/lang/Object;Ljava/lang/String;Lorg/json/JSONObject;Ljava/util/concurrent/atomic/AtomicBoolean;Ljava/lang/Long;)' in patch
+assert 'invoke-static/range {v16 .. v21}' in patch and '->observationGeneration(' in patch
+assert 'Ljp;->f:Landroid/content/Context;' in patch
+for i,reg in enumerate([8,0,13,11,8,2],16):assert f'move-object/from16 v{i}, v{reg}' in patch
 release=bridge[bridge.index('if("release_gui"'):bridge.index('if(!ShizukuAgentPolicy.intercept')]
 assert 'p.releaseAgent(tools)' in release and 'return null;' in release
 kt=root/'app/src/main/kotlin/io/github/mangi/eta/agent/tool/AgentLocalTools.kt'
 k=kt.read_text()
-assert k.index('ShizukuAgentBridge.observationGeneration')<k.index('beforeToolExecution(effectiveName)')<k.index('ShizukuAgentBridge.route(')<k.index('guiControl?.release()')
+assert k.index('ShizukuAgentBridge.observationGeneration')<k.index('beforeToolExecution(effectiveName)')<k.index('ShizukuAgentBridge.route(context,')<k.index('guiControl?.release()')
 assert 'goto/16 :goto_6' in patch and ':javis_native_route' in patch
 for bad in ['Runtime.getRuntime','ProcessBuilder','appops set','pm grant','performAction(']:
  assert bad not in bridge+snap+panel

@@ -143,7 +143,7 @@ internal object VirtualDisplayController {
     }
 
     /**
-     * 确保受信任虚拟屏已就绪并返回其 displayId；不可用时返回 null，由调用方平滑回退至物理主屏。
+     * 确保受信任虚拟屏已就绪并返回其 displayId，不可用时返回 null，由调用方停止本次后台启动。
      */
     fun ensureVirtualDisplay(
         context: Context,

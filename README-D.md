@@ -1,4 +1,4 @@
-# Javis III Side 4.2.15-D — Experimental branch
+# Javis III Side 4.2.16-D — Experimental branch
 
 Base: the published 4.2.8 Side source. This branch does not rewrite `main`, and its CI never creates main release tags. Increment the patch number with the `-D` suffix for subsequent D trials. App ID `vn.javis.iii.side.d` allows a separate installation; use a consistent D signing key for updates. CI's temporary test key is **not** an update key.
 
@@ -56,3 +56,19 @@ The D workflow uses the existing pinned Eta 4.0.3 repack and the same versioned 
 3. Thử cả dọc và ngang, ẩn bảng, mở lại và đóng phiên khi Agent đang đọc. Kiểm tra hình ảnh và độ trễ trên máy. Bản này duyệt cây Trợ năng trên luồng Agent, dùng lại bitmap trung gian và bỏ bước chép từng hàng khi dữ liệu ảnh liền nhau.
 
 APK từ CI dùng khóa tạm. Chỉ cài cập nhật lên bản D cũ khi chữ ký trùng khớp.
+
+## 4.2.16-D · Mở Gemini trên màn ảo
+
+1. Trong đúng bản Javis đang dùng, bật Trợ năng và **Màn hình ảo chạy nền**. Chọn **Màn hình ảo → Shizuku · ADB không root → Kiểm tra bằng Javis**. Kết nối, chạm bộ đếm rồi đóng phiên kiểm tra. Mỗi bản cài riêng có dữ liệu và quyền riêng.
+2. Trong chat hiện tại, yêu cầu Agent mở Gemini trên màn ảo. Chọn **Kết nối cho Agent** nếu được hỏi. Xử lý popup HyperOS bằng tay. Có thể mở Gemini từ thanh bên và bật quyền cho Agent trong cùng chat.
+3. Kiểm tra kết quả gốc của `launch_app`. Chỉ xác nhận khi có `backend=shizuku_adb`, `display_id>0` và `launch_status=window_observed`. Nếu Google hiển thị Gemini, cửa sổ của gói Google trên chính màn đó phải có tiêu đề chính xác `Gemini` hoặc `Google Gemini`. Đổi gói, cửa sổ hoặc thao tác tay làm mất hiệu lực của lần chạm đã chuẩn bị.
+
+| Mã trả về | Cách xử lý |
+| --- | --- |
+| `SHIZUKU_CHAT_REQUIRED` | Mở lại đúng cuộc trò chuyện trước khi giao tác vụ. |
+| `SHIZUKU_SELF_TEST_REQUIRED` | Chạm bộ đếm trong phiên kiểm tra rồi đóng phiên đó. |
+| `SHIZUKU_CONFIRMATION_REQUIRED` | Xác nhận kết nối và quyền cho Agent trong bảng Shizuku. |
+| `SHIZUKU_LAUNCH_UNCONFIRMED` | Kiểm tra cửa sổ, Trợ năng, thông báo giữ phiên và popup HyperOS. Không gửi lại lệnh mở khi chưa kiểm tra. |
+| `VIRTUAL_LAUNCH_BLOCKED` | Xem `canvas_reason`. Đường Root / LSPosed đã dừng trước khi mở trên màn chính. Kiểm tra chế độ đã chọn trong bản cài này. |
+
+Chế độ Shizuku từ chối yêu cầu `main`. Trên đường Root / LSPosed, lệnh `virtual` không tự chuyển về màn chính. Với `auto`, Javis dừng khi thiếu backend hoặc khi mở màn ảo thất bại. Chế độ này vẫn cho phép các trường hợp chủ động dùng màn chính như tắt màn ảo, gói chỉ hỗ trợ màn chính hoặc ứng dụng đã ở trước mặt người dùng.

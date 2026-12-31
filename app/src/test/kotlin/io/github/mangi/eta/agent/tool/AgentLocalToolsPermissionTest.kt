@@ -1,6 +1,9 @@
 package io.github.mangi.eta.agent.tool
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.ClipData
 import android.content.ClipboardManager
 import io.github.mangi.eta.agent.device.RootShellDeviceController
@@ -20,11 +23,50 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import vn.javis.iii.FloatSession
+import vn.javis.iii.GeminiRules
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class AgentLocalToolsPermissionTest {
+    @Test
+    @LooperMode(LooperMode.Mode.INSTRUMENTATION_TEST)
+    fun selectedShizukuCannotFallThroughToNativeLaunchBeforeOrAfterChatBinding() {
+        val app = RuntimeEnvironment.getApplication()
+        val pm = shadowOf(app.packageManager)
+        val target = ComponentName(GeminiRules.APP, "TestActivity")
+        pm.addActivityIfNotPresent(target).exported = true
+        pm.addIntentFilterForActivity(target, IntentFilter(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        })
+        val prefs = app.getSharedPreferences("javis_side_backend", Context.MODE_PRIVATE)
+        prefs.edit().putString("preferred_backend", "shizuku_adb").apply()
+        try {
+            tools().use { tools ->
+                fun expect(display: String, code: String) {
+                    val args = JSONObject().put("package_name", target.packageName).put("display", display)
+                    val result = JSONObject(tools.execute(AgentModelClient.ToolCall("test", "launch_app", args.toString())).content)
+                    assertEquals(result.toString(), code, result.getString("code"))
+                    assertEquals("shizuku_adb", result.getString("backend"))
+                    assertFalse(result.getBoolean("main_fallback"))
+                }
+                expect("virtual", "SHIZUKU_CHAT_REQUIRED")
+                FloatSession.selection("shizuku-test")
+                tools.resumeDisplay("shizuku-test")
+                expect("auto", "SHIZUKU_SELF_TEST_REQUIRED")
+                expect("virtual", "SHIZUKU_SELF_TEST_REQUIRED")
+                expect("main", "SHIZUKU_MAIN_DISABLED")
+                assertEquals(null, shadowOf(app).nextStartedActivity)
+            }
+        } finally {
+            FloatSession.selection(null)
+            prefs.edit().remove("preferred_backend").apply()
+        }
+    }
+
     @Test
     fun cancellationDuringObservationDoesNotPublishOrReturnALateSnapshot() {
         lateinit var instance: AgentLocalTools

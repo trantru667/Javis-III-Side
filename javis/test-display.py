@@ -23,6 +23,7 @@ if len(sys.argv)>1:
     assert counts['FloatSession.pinned']>=7 and counts['FloatSession.closeIdle']>=1,counts
     for key in ('StageZoom.toggle','StageZoom.render','StageZoom.height','StagePolicy.handoffBlock'):
         assert counts[key]==1,(key,counts)
+    assert counts['StagePolicy.mainLaunchBlock']==2,counts
     assert counts['FloatSession.pinned']>=10,counts
     for name in ('attach','detach','beforeCapture'):
         assert counts['FrameGate.'+name]==1,counts

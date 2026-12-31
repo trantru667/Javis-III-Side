@@ -14,6 +14,7 @@ import io.github.mangi.eta.core.AgentLogger
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
+import vn.javis.iii.StagePolicy
 
 /**
  * 负责应用检索、应用启动（含虚拟屏/主屏路由与窗口确认）、URI 跳转以及将虚拟屏应用移交主屏展示。
@@ -117,22 +118,13 @@ internal class AppLaunchTools(
             launchedVirtualId
         } else {
             checkCancellation()
+            StagePolicy.mainLaunchBlock(requestedDisplay.name, launchPlan.reason)?.let { return it }
             setActiveDisplayId(Display.DEFAULT_DISPLAY)
             context.startActivity(launchIntent)
             Display.DEFAULT_DISPLAY
         }
-        val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
-            CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
-        } else {
-            CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
-        }
-        val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
-            launchPlan.reason
-        } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            "virtual_create_failed"
-        } else {
-            launchPlan.reason
-        }
+        val finalCanvas = launchPlan.target.wireName
+        val canvasReason = launchPlan.reason
 
         val verification = AppLaunchVerification.awaitWindow(
             packageName = app.packageName,
@@ -252,22 +244,13 @@ internal class AppLaunchTools(
             virtualId
         } else {
             checkCancellation()
+            StagePolicy.mainLaunchBlock(CanvasRoutingPolicy.RequestedDisplay.AUTO.name, launchPlan.reason)?.let { return it }
             setActiveDisplayId(Display.DEFAULT_DISPLAY)
             context.startActivity(intent)
             Display.DEFAULT_DISPLAY
         }
-        val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
-            CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
-        } else {
-            CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
-        }
-        val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
-            launchPlan.reason
-        } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            "virtual_create_failed"
-        } else {
-            launchPlan.reason
-        }
+        val finalCanvas = launchPlan.target.wireName
+        val canvasReason = launchPlan.reason
         logger.info("Agent local tool action=open_uri outcome=started canvas=$finalCanvas reason=$canvasReason")
         return JSONObject()
             .put("ok", true)

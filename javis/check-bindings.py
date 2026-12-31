@@ -58,6 +58,7 @@ src+='\n'+Path(__file__).with_name('DisplayHost.smali').read_text()
 src+='\n'+Path(__file__).with_name('DisplayPin.smali').read_text()
 src+='\n'+Path(__file__).with_name('StageZoom.smali').read_text()
 src+='\nLvn/javis/iii/StagePolicy;->handoffBlock(Z)Ljava/lang/String;'
+src+='\nLvn/javis/iii/StagePolicy;->mainLaunchBlock(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;'
 src+='\n'+Path(__file__).with_name('SideAction.smali').read_text()
 src+='\nLvn/javis/iii/FloatSession;->screenContext(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
 src+='\nLvn/javis/iii/FloatSession;->selection(Ljava/lang/String;)V'

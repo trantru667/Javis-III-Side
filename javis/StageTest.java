@@ -16,5 +16,20 @@ public final class StageTest {
             if (screen[1]>=720) ok(layout[4]>336);
         }
         System.out.println("PASS: "+n+" zoom layout checks");
+        n=0;
+        for (String reason:new String[]{"virtual_disabled","main_only_package","already_on_main"}) {
+            ok(StagePolicy.mainLaunchBlock("AUTO",reason)==null);
+            ok(StagePolicy.mainLaunchBlock("VIRTUAL",reason).contains(reason));
+        }
+        for (String reason:new String[]{"backend_unavailable","requested_virtual","auto_virtual"}) {
+            for (String request:new String[]{"AUTO","VIRTUAL"}) {
+                String error=StagePolicy.mainLaunchBlock(request,reason);
+                ok(error.contains(reason.equals("backend_unavailable")?reason:"virtual_create_failed"));
+                ok(error.contains("\"main_fallback\":false")&&!error.contains("\"display_id\""));
+            }
+        }
+        ok(StagePolicy.mainLaunchBlock("MAIN","backend_unavailable")==null);
+        ok(StagePolicy.mainLaunchBlock("MAIN","virtual_disabled")==null);
+        System.out.println("PASS: "+n+" physical launch guard checks");
     }
 }
