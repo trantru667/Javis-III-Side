@@ -49,7 +49,7 @@ assert 'if(fault==null)fault=msg' in panel
 assert 'onActivityStopped' in panel and 'setVisible(false)' in panel
 assert 'private void detachUi()' in panel and 'old.dismiss()' in panel
 assert 'ShizukuDisplayPanel.reveal(a)' in launcher
-assert 'preferred_backend' in launcher and 'setOnCheckedChangeListener' in launcher
+assert 'preferred_backend' in launcher and ('setOnCheckedChangeListener' in launcher or 'setOnItemSelectedListener' in launcher)
 frames=(src/'ShizukuFrames.java').read_text()
 assert 'ImageReader.newInstance' in frames and 'acquireLatestImage' in frames and 'void visible' in frames
 assert 'TextureView' not in panel
